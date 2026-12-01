@@ -1,0 +1,96 @@
+export type RiskTier = 'Conservative' | 'Balanced' | 'Growth';
+
+export type AppView =
+  | 'my-page'
+  | 'vip-plan'
+  | 'my-team'
+  | 'my-account'
+  | 'login'
+  | 'register'
+  | 'admin';
+
+export interface AssetAllocationSlice {
+  label: string;
+  percentage: number;
+}
+
+export interface InvestmentFund {
+  id: string;
+  ticker: string;
+  name: string;
+  riskTier: RiskTier;
+  targetApy: number;
+  minInvestment: number;
+  recommendedHorizonYears: number;
+  distributionCadence: string;
+  summary: string;
+  strategyNotes: string;
+  imageUrl?: string;
+  svgMotif: 'treasury' | 'clean' | 'dividend' | 'bullion' | 'civic' | 'innovation';
+  assetMix: AssetAllocationSlice[];
+}
+
+export interface VipPlan {
+  id: string;
+  tierLabel: string;
+  name: string;
+  price: number;
+  dailyYieldPercent: number;
+  dailyEarnings: number;
+  durationDays: number;
+  totalReturn: number;
+  description: string;
+}
+
+export interface InvestorProfile {
+  id: string;
+  name: string;
+  username: string;
+  phoneNumber: string;
+  email?: string;
+  referralCode?: string; // Code used when this user registered
+  myReferralCode: string; // Code this user shares to invite their team
+  password?: string;
+  location: string;
+  cashBalance: number;
+  todayEarnings: number;
+  lastCheckInDate?: string;
+  createdAt?: string;
+}
+
+export interface PortfolioHolding {
+  id: string;
+  ownerId: string;
+  fundId: string;
+  fundName: string;
+  ticker: string;
+  riskTier: RiskTier;
+  principalAmount: number;
+  currentValue: number;
+  targetApy: number;
+  dailyEarnings?: number;
+  durationDays?: number;
+  originType: 'direct' | 'vip_plan';
+  acquiredAt: string;
+}
+
+export type TransactionType =
+  | 'deposit'
+  | 'withdraw'
+  | 'invest'
+  | 'referral_bonus'
+  | 'check_in'
+  | 'admin_bonus'
+  | 'admin_adjustment';
+
+export interface LedgerTransaction {
+  id: string;
+  ownerId: string;
+  type: TransactionType;
+  title: string;
+  fundName?: string;
+  amount: number;
+  signedDelta: number;
+  referenceCode?: string;
+  createdAt: string;
+}

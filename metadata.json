@@ -1,0 +1,6 @@
+{
+  "name": "Bell Festival Gifter",
+  "description": "Curated seasonal investment funds and yield-bearing digital gift certificates built for long-term compounding.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
