@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Check, Copy, MessageCircle, Send, Users, X } from 'lucide-react';
+import { MessageCircle, Send, Users, X } from 'lucide-react';
 
 interface OfficialGroupModalProps {
   open: boolean;
@@ -14,21 +13,7 @@ export function OfficialGroupModal({
   onClose,
   closeLabel = 'Close',
 }: OfficialGroupModalProps) {
-  const [copiedChannel, setCopiedChannel] = useState<string | null>(null);
-
   if (!open) return null;
-
-  const handleCopyGroupLink = async (channelKey: string, url: string) => {
-    try {
-      await navigator.clipboard?.writeText(url);
-    } catch {
-      // Clipboard fallback ignored cleanly
-    }
-    setCopiedChannel(channelKey);
-    setTimeout(() => {
-      setCopiedChannel((curr) => (curr === channelKey ? null : curr));
-    }, 2000);
-  };
 
   return (
     <div
@@ -73,103 +58,63 @@ export function OfficialGroupModal({
           <ul className="text-[11px] text-[#475569] space-y-1 pt-1 font-mono">
             <li>• Daily Check-In: +UGX 300 once per day</li>
             <li>• Min Deposit: UGX 10,000 · Min Withdraw: UGX 5,000</li>
-            <li>• Withdrawals require an active Bell (VIP plan)</li>
+            <li>• Withdrawals: 9:00 AM – 8:30 PM (15% tax, active Bell required)</li>
           </ul>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-3 select-none" onContextMenu={(e) => e.preventDefault()}>
           {/* Telegram Official Channel */}
           <div className="border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-9 h-9 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
                   <Send className="w-4 h-4" aria-hidden="true" />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-bold text-[#0F172A]">Official Telegram Group</p>
-                  <p className="text-[11px] font-mono text-[#64748B]">
-                    t.me/BellFestivalGifterOfficial
+                  <p className="text-[11px] text-[#64748B]">
+                    Verified investor announcements &amp; support channel
                   </p>
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href="https://t.me/BellFestivalGifterOfficial"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[40px] px-3 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#1D4ED8] transition-colors"
-              >
-                <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                Join Telegram
-              </a>
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopyGroupLink('telegram', 'https://t.me/BellFestivalGifterOfficial')
-                }
-                className="min-h-[40px] px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                {copiedChannel === 'telegram' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copy Link
-                  </>
-                )}
-              </button>
-            </div>
+            <a
+              href="https://t.me/+i3UTOY4bBQIwZjE0"
+              target="_blank"
+              rel="noopener noreferrer"
+              onContextMenu={(e) => e.preventDefault()}
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#1D4ED8] transition-colors select-none"
+            >
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              Join Telegram
+            </a>
           </div>
 
           {/* WhatsApp Official Group */}
           <div className="border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-9 h-9 rounded-lg bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm font-bold text-[#0F172A]">Official WhatsApp Group</p>
-                  <p className="text-[11px] font-mono text-[#64748B]">
-                    chat.whatsapp.com/BellFestivalVIP
+                  <p className="text-[11px] text-[#64748B]">
+                    Verified member community &amp; payout updates
                   </p>
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href="https://chat.whatsapp.com/BellFestivalVIP"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[40px] px-3 py-2 rounded-lg bg-[#059669] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#047857] transition-colors"
-              >
-                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                Join WhatsApp
-              </a>
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopyGroupLink('whatsapp', 'https://chat.whatsapp.com/BellFestivalVIP')
-                }
-                className="min-h-[40px] px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#F8FAFC] cursor-pointer"
-              >
-                {copiedChannel === 'whatsapp' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    Copy Link
-                  </>
-                )}
-              </button>
-            </div>
+            <a
+              href="https://chat.whatsapp.com/CbimafSTARQKPIO4QOF5a9?s=cl&p=a&iam=2"
+              target="_blank"
+              rel="noopener noreferrer"
+              onContextMenu={(e) => e.preventDefault()}
+              className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-[#059669] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#047857] transition-colors select-none"
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              Join WhatsApp
+            </a>
           </div>
         </div>
 

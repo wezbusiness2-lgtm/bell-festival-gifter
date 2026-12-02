@@ -11,16 +11,23 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  Eye,
+  EyeOff,
   ShieldCheck,
   TrendingUp,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { HERO_IMAGE_URL } from '../data/funds';
 import { usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
-import { formatCurrency, formatShortDate } from '../utils/finance';
+import {
+  WITHDRAW_TAX_RATE,
+  formatCurrency,
+  formatShortDate,
+  getUgandaTimeInfo,
+  getWithdrawalWindowStatus,
+} from '../utils/finance';
 import { OfficialGroupModal } from './OfficialGroupModal';
 
 interface MyPageViewProps {
@@ -50,26 +57,34 @@ const DEPOSIT_CHANNELS = [
   },
 ] as const;
 
-function getVipDayProgress(acquiredAt: string, durationDays = 90) {
+function getVipDayProgress(acquiredAt: string, durationDays = 90, daysCredited?: number) {
+  if (typeof daysCredited === 'number') {
+    const paidDays = Math.min(durationDays, Math.max(0, daysCredited));
+    const remainingDays = Math.max(0, durationDays - paidDays);
+    const progressPercent = Math.min(100, Math.round((paidDays / durationDays) * 100));
+    return { paidDays, remainingDays, progressPercent };
+  }
   const startMs = new Date(acquiredAt).getTime();
   if (Number.isNaN(startMs)) {
-    return { currentDay: 1, remainingDays: Math.max(0, durationDays - 1), progressPercent: 1 };
+    return { paidDays: 0, remainingDays: durationDays, progressPercent: 0 };
   }
   const elapsedDays = Math.max(0, Math.floor((Date.now() - startMs) / (1000 * 60 * 60 * 24)));
-  const currentDay = Math.min(durationDays, elapsedDays + 1);
-  const remainingDays = Math.max(0, durationDays - currentDay);
-  const progressPercent = Math.min(100, Math.round((currentDay / durationDays) * 100));
-  return { currentDay, remainingDays, progressPercent };
+  const paidDays = Math.min(durationDays, elapsedDays);
+  const remainingDays = Math.max(0, durationDays - paidDays);
+  const progressPercent = Math.min(100, Math.round((paidDays / durationDays) * 100));
+  return { paidDays, remainingDays, progressPercent };
 }
 
 export function MyPageView({ onNavigate }: MyPageViewProps) {
   const {
     activeInvestor,
+    isAuthenticated,
     activeHoldings,
     activeTransactions,
     canCheckInToday,
     dailyCheckInAmount,
     hasActiveBell,
+    isWithdrawalAccountBound,
     justLoggedIn,
     clearJustLoggedIn,
     performDailyCheckIn,
@@ -96,9 +111,26 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const [methodOrDest, setMethodOrDest] = useState<string>(
     'MTN 0763369392 (AKERA ROGERS)'
   );
+  const [senderPhone, setSenderPhone] = useState<string>(activeInvestor.phoneNumber);
+  const [transactionIdInput, setTransactionIdInput] = useState<string>('');
+  const [withdrawPasswordInput, setWithdrawPasswordInput] = useState<string>('');
+  const [showWithdrawPassword, setShowWithdrawPassword] = useState(false);
   const [copiedDepositId, setCopiedDepositId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const [clockNow, setClockNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const ugandaTime = getUgandaTimeInfo(clockNow);
+  const withdrawalWindow = getWithdrawalWindowStatus(clockNow);
+  const safeWithdrawAmount = Number.isFinite(amountInput) && amountInput > 0 ? amountInput : 0;
+  const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
+  const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
 
   const openModal = (type: 'deposit' | 'withdraw') => {
     setModalMode(type);
@@ -106,8 +138,12 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setMethodOrDest(
       type === 'deposit'
         ? 'MTN 0763369392 (AKERA ROGERS)'
-        : activeInvestor.phoneNumber
+        : activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
     );
+    setSenderPhone(activeInvestor.phoneNumber);
+    setTransactionIdInput('');
+    setWithdrawPasswordInput('');
+    setShowWithdrawPassword(false);
     setCopiedDepositId(null);
     setActionError(null);
     setActionSuccess(null);
@@ -131,23 +167,32 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setActionSuccess(null);
 
     if (modalMode === 'deposit') {
-      const res = depositCash(amountInput, `Deposit via ${methodOrDest}`);
+      const res = depositCash(
+        amountInput,
+        methodOrDest,
+        senderPhone,
+        transactionIdInput
+      );
       if (!res.ok) {
         setActionError(res.error ?? 'Deposit failed.');
         return;
       }
-      setActionSuccess(`Deposited ${formatCurrency(amountInput)} into your account balance.`);
-      setTimeout(() => setModalMode(null), 900);
+      setActionSuccess(
+        `Deposit request for ${formatCurrency(amountInput)} submitted (TxID: ${transactionIdInput.trim().toUpperCase()}). Pending Admin approval.`
+      );
+      setTimeout(() => setModalMode(null), 1400);
     } else if (modalMode === 'withdraw') {
-      const res = withdrawCash(amountInput, methodOrDest);
+      const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
       if (!res.ok) {
         setActionError(res.error ?? 'Withdrawal failed.');
         return;
       }
+      const tax = res.data?.taxAmount ?? withdrawTaxAmount;
+      const net = res.data?.netAmount ?? withdrawNetAmount;
       setActionSuccess(
-        `Withdrew ${formatCurrency(amountInput)} to ${methodOrDest || activeInvestor.phoneNumber}.`
+        `Withdrawal of ${formatCurrency(amountInput)} submitted (15% tax: ${formatCurrency(tax)}, net payout: ${formatCurrency(net)}). Pending Admin approval.`
       );
-      setTimeout(() => setModalMode(null), 900);
+      setTimeout(() => setModalMode(null), 1400);
     }
   };
 
@@ -159,7 +204,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const totalWithdraw = useMemo(
     () =>
       activeTransactions
-        .filter((tx) => tx.type === 'withdraw')
+        .filter((tx) => tx.type === 'withdraw' && (tx.status ?? 'approved') === 'approved')
         .reduce((sum, tx) => sum + tx.amount, 0),
     [activeTransactions]
   );
@@ -167,8 +212,18 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const recentTransactions = activeTransactions.slice(0, 5);
   const leadVip = activeVips[0];
   const leadVipProgress = leadVip
-    ? getVipDayProgress(leadVip.acquiredAt, leadVip.durationDays ?? 90)
+    ? getVipDayProgress(leadVip.acquiredAt, leadVip.durationDays ?? 90, leadVip.daysCredited)
     : null;
+  const expectedDailyIncome = useMemo(
+    () =>
+      activeVips
+        .filter((vip) => (vip.daysCredited ?? 0) < (vip.durationDays ?? 90))
+        .reduce(
+          (sum, vip) => sum + (vip.dailyEarnings ?? Math.round(vip.principalAmount * 0.25)),
+          0
+        ),
+    [activeVips]
+  );
 
   const handleDailyCheckIn = () => {
     setCheckInMessage(null);
@@ -206,10 +261,21 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               Seasonal Yield · Steady Daily Earnings · Grow Together
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold leading-tight text-white">
-              Welcome back, {activeInvestor.name}
+              {isAuthenticated
+                ? `Welcome back, ${activeInvestor.name}`
+                : 'Welcome to Bell Festival Gifter'}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {!isAuthenticated && (
+              <button
+                type="button"
+                onClick={() => onNavigate('register')}
+                className="px-4 py-2 rounded-xl bg-white text-[#0F172A] text-xs font-semibold hover:bg-[#F8FAFC] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Register / Log In
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('vip-plan')}
@@ -220,6 +286,35 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
           </div>
         </div>
       </section>
+
+      {!isAuthenticated && (
+        <section className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-[#0F172A]">
+              Register or Log In to activate plans, deposit, and withdraw
+            </p>
+            <p className="text-xs text-[#475569] mt-0.5">
+              Create your investor account to receive your UGX 3,000 registration bonus and personal referral code.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('login')}
+              className="px-3.5 py-2 rounded-xl border border-[#BFDBFE] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+            >
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('register')}
+              className="px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+            >
+              Register Now
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* My Bell Bar: Active VIP Alert & Live Status */}
       <section className="bg-white border-2 border-[#0F172A] rounded-2xl shadow-sm overflow-hidden">
@@ -252,8 +347,8 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               </div>
               <p className="text-xs font-bold text-[#0F172A] truncate mt-0.5 font-mono">
                 {leadVip && leadVipProgress
-                  ? `${leadVip.fundName} · Purchased ${formatShortDate(leadVip.acquiredAt)} · Day ${leadVipProgress.currentDay}/${leadVip.durationDays ?? 90} · +${formatCurrency(leadVip.dailyEarnings ?? Math.round(leadVip.principalAmount * 0.25))}/day`
-                  : 'Tap to explore VIP plans earning 25% daily for 90 days.'}
+                  ? `${leadVip.fundName} · Paid ${leadVipProgress.paidDays}/${leadVip.durationDays ?? 90}d · +${formatCurrency(leadVip.dailyEarnings ?? Math.round(leadVip.principalAmount * 0.25))} at 00:00 EAT`
+                  : 'Tap to explore VIP plans earning 25% daily at 00:00 Uganda Time.'}
               </p>
             </div>
           </div>
@@ -272,7 +367,8 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             {activeVips.length === 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs font-bold text-[#0F172A]">
-                  Activate a VIP plan from UGX 10,000 to start earning 25% daily over 90 days.
+                  Activate a VIP plan from UGX 10,000 to earn 25% daily at 00:00 Uganda Time (EAT)
+                  for 90 days.
                 </p>
                 <button
                   type="button"
@@ -286,9 +382,10 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               <div className="space-y-3">
                 {activeVips.map((vip) => {
                   const duration = vip.durationDays ?? 90;
-                  const { currentDay, remainingDays, progressPercent } = getVipDayProgress(
+                  const { paidDays, remainingDays, progressPercent } = getVipDayProgress(
                     vip.acquiredAt,
-                    duration
+                    duration,
+                    vip.daysCredited
                   );
                   const dailyPay = vip.dailyEarnings ?? Math.round(vip.principalAmount * 0.25);
 
@@ -307,14 +404,14 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                             </span>
                             <span className="inline-flex items-center gap-1">
                               <Clock className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
-                              Day {currentDay} of {duration} ({remainingDays}d left)
+                              Paid {paidDays} of {duration} days ({remainingDays}d left) · 00:00 EAT
                             </span>
                           </div>
                         </div>
 
                         <div className="text-left sm:text-right shrink-0">
                           <p className="font-mono text-sm font-extrabold text-[#059669] tabular-nums">
-                            +{formatCurrency(dailyPay)} / day
+                            +{formatCurrency(dailyPay)} at 00:00 EAT
                           </p>
                           <p className="font-mono text-xs font-bold text-[#475569] tabular-nums">
                             Principal {formatCurrency(vip.principalAmount)}
@@ -376,7 +473,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               <p className="text-xs text-[#64748B] mt-0.5">
                 {canCheckInToday
                   ? `Tap once today to claim your ${formatCurrency(dailyCheckInAmount)} daily reward.`
-                  : 'Today’s UGX 300 check-in reward has been claimed. Available again tomorrow.'}
+                  : 'Today’s UGX 300 check-in reward has been claimed. Resets at 00:00 Uganda Time (EAT).'}
               </p>
             </div>
           </div>
@@ -447,9 +544,12 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               {formatCurrency(activeInvestor.todayEarnings)}
             </p>
             <p className="mt-1.5 text-xs text-[#64748B]">
-              {activeInvestor.todayEarnings > 0
-                ? 'Accrued from active VIP plans today.'
-                : 'Daily earnings will appear after scheduled posting begins.'}
+              {expectedDailyIncome > 0
+                ? `Next 00:00 Uganda Time: +${formatCurrency(expectedDailyIncome)} in ${ugandaTime.countdownLabel}`
+                : 'Daily income posts automatically at 00:00 Uganda Time (EAT).'}
+            </p>
+            <p className="mt-0.5 text-[11px] font-mono text-[#64748B] tabular-nums">
+              Uganda Time: {ugandaTime.timeLabel}
             </p>
           </div>
         </div>
@@ -514,37 +614,6 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         </button>
       </section>
 
-      {/* Official Group Card */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <span className="w-11 h-11 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-2">
-              <h2 className="font-sans text-sm sm:text-base font-bold text-[#0F172A]">
-                Official Group
-              </h2>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669]">
-                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                Verified Community
-              </span>
-            </div>
-            <p className="text-xs text-[#64748B] mt-0.5">
-              Join our official Telegram &amp; WhatsApp investor groups for daily announcements and member support.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setOfficialGroupOpen(true)}
-          className="px-4 py-2.5 rounded-xl bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] transition-colors whitespace-nowrap shrink-0 min-h-[44px] cursor-pointer"
-        >
-          Join Official Group
-        </button>
-      </section>
-
       {/* Desktop 2-column / Mobile stacked sections: My active investments & Recent transactions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Section: My active investments */}
@@ -589,7 +658,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                       </p>
                       <p className="text-xs text-[#64748B] mt-0.5">
                         {h.originType === 'vip_plan' && h.dailyEarnings
-                          ? `${formatCurrency(h.dailyEarnings)} / day · ${h.durationDays}d cycle`
+                          ? `${formatCurrency(h.dailyEarnings)} at 00:00 EAT · ${h.daysCredited ?? 0}/${h.durationDays ?? 90}d paid`
                           : `${h.riskTier} · ${h.targetApy.toFixed(2)}% APY`}
                       </p>
                     </div>
@@ -632,30 +701,61 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               </div>
             ) : (
               <div className="divide-y divide-[#E2E8F0]">
-                {recentTransactions.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-[#F8FAFC] transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0F172A] truncate">
-                        {tx.title}
-                      </p>
-                      <p className="text-xs text-[#64748B] font-mono mt-0.5">
-                        {formatShortDate(tx.createdAt)}
-                        {tx.referenceCode ? ` · ${tx.referenceCode}` : ''}
+                {recentTransactions.map((tx) => {
+                  const status = tx.status ?? 'approved';
+                  const isApprovalTx = tx.type === 'deposit' || tx.type === 'withdraw';
+                  return (
+                    <div
+                      key={tx.id}
+                      className="px-5 py-4 flex items-center justify-between gap-4 hover:bg-[#F8FAFC] transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <p className="text-sm font-medium text-[#0F172A] truncate">
+                            {tx.title}
+                          </p>
+                          {isApprovalTx && (
+                            <span
+                              className={`text-[11px] font-bold ${
+                                status === 'pending'
+                                  ? 'text-[#B45309]'
+                                  : status === 'rejected'
+                                  ? 'text-[#B91C1C]'
+                                  : 'text-[#059669]'
+                              }`}
+                            >
+                              {status === 'pending'
+                                ? 'Pending Approval'
+                                : status === 'rejected'
+                                ? 'Rejected'
+                                : 'Approved'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#64748B] font-mono mt-0.5 truncate">
+                          {formatShortDate(tx.createdAt)}
+                          {tx.referenceCode ? ` · ${tx.referenceCode}` : ''}
+                          {tx.transactionId ? ` · TxID ${tx.transactionId}` : ''}
+                          {tx.type === 'withdraw' && typeof tx.netAmount === 'number'
+                            ? ` · Net ${formatCurrency(tx.netAmount)}`
+                            : ''}
+                        </p>
+                      </div>
+                      <p
+                        className={`font-mono text-sm font-semibold tabular-nums shrink-0 ${
+                          status === 'rejected'
+                            ? 'text-[#94A3B8] line-through'
+                            : tx.signedDelta >= 0
+                            ? 'text-[#059669]'
+                            : 'text-[#0F172A]'
+                        }`}
+                      >
+                        {tx.signedDelta >= 0 ? '+' : ''}
+                        {formatCurrency(tx.signedDelta)}
                       </p>
                     </div>
-                    <p
-                      className={`font-mono text-sm font-semibold tabular-nums shrink-0 ${
-                        tx.signedDelta >= 0 ? 'text-[#059669]' : 'text-[#0F172A]'
-                      }`}
-                    >
-                      {tx.signedDelta >= 0 ? '+' : ''}
-                      {formatCurrency(tx.signedDelta)}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -718,6 +818,82 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 </div>
               )}
 
+              {modalMode === 'withdraw' && activeInvestor.withdrawFrozen && (
+                <div
+                  role="alert"
+                  className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-3.5 space-y-1"
+                >
+                  <p className="text-xs font-bold text-[#991B1B]">
+                    Withdrawals Frozen by Administrator
+                  </p>
+                  <p className="text-xs text-[#991B1B]/90 leading-relaxed">
+                    Withdrawals are currently paused on your account. Please contact customer support
+                    for assistance.
+                  </p>
+                </div>
+              )}
+
+              {modalMode === 'withdraw' && !isWithdrawalAccountBound && (
+                <div
+                  role="alert"
+                  className="bg-[#FFFBEB] border border-[#FDE68A] rounded-xl p-3.5 space-y-2"
+                >
+                  <p className="text-xs font-bold text-[#92400E] inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    Bind Account Required Before Withdrawal
+                  </p>
+                  <p className="text-xs text-[#92400E]/90 leading-relaxed">
+                    Set your payout phone number, registered name, and withdrawal password in My
+                    account before submitting a withdrawal.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalMode(null);
+                      onNavigate('my-account');
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#92400E] text-white text-xs font-semibold hover:bg-[#78350F] transition-colors cursor-pointer"
+                  >
+                    Go to Bind Account
+                  </button>
+                </div>
+              )}
+
+              {modalMode === 'withdraw' && (
+                <div
+                  className={`rounded-xl border p-3.5 flex items-start gap-2.5 ${
+                    withdrawalWindow.isOpen
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                      : 'bg-[#FEF2F2] border-[#FECACA]'
+                  }`}
+                >
+                  <Clock
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      withdrawalWindow.isOpen ? 'text-[#059669]' : 'text-[#B91C1C]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-0.5">
+                    <p
+                      className={`text-xs font-bold ${
+                        withdrawalWindow.isOpen ? 'text-[#065F46]' : 'text-[#991B1B]'
+                      }`}
+                    >
+                      Withdrawal Hours: {withdrawalWindow.windowLabel}{' '}
+                      ({withdrawalWindow.isOpen ? 'Open Now' : 'Closed'})
+                    </p>
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        withdrawalWindow.isOpen ? 'text-[#065F46]/90' : 'text-[#991B1B]/90'
+                      }`}
+                    >
+                      Current local time: {withdrawalWindow.currentTimeLabel}. 15% tax applies to all
+                      withdrawals, and Admin approval is required before payout.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
                   <label htmlFor="wallet-amount" className="font-medium text-[#0F172A]">
@@ -761,9 +937,32 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 <p className="text-[11px] text-[#64748B] mt-1.5 font-mono tabular-nums">
                   {modalMode === 'deposit'
                     ? 'Minimum deposit: UGX 10,000'
-                    : 'Minimum withdrawal: UGX 5,000'}
+                    : 'Minimum withdrawal: UGX 5,000 · Tax: 15%'}
                 </p>
               </div>
+
+              {modalMode === 'withdraw' && (
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between text-[#475569]">
+                    <span>Requested Withdrawal</span>
+                    <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                      {formatCurrency(safeWithdrawAmount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[#B45309]">
+                    <span>Withdraw Tax (15%)</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      -{formatCurrency(withdrawTaxAmount)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-[#E2E8F0] font-bold text-[#0F172A]">
+                    <span>Net Payout After Approval</span>
+                    <span className="font-mono text-[#059669] tabular-nums">
+                      {formatCurrency(withdrawNetAmount)}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label
@@ -837,21 +1036,137 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                         </div>
                       );
                     })}
+
+                    <div className="pt-1 space-y-3">
+                      <div>
+                        <label
+                          htmlFor="deposit-sender-phone"
+                          className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                        >
+                          Your Phone Number Used to Deposit
+                        </label>
+                        <input
+                          id="deposit-sender-phone"
+                          type="tel"
+                          required
+                          value={senderPhone}
+                          onChange={(e) => setSenderPhone(e.target.value)}
+                          placeholder="e.g., 0772123456"
+                          className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="deposit-tx-id"
+                          className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                        >
+                          Transaction ID
+                        </label>
+                        <input
+                          id="deposit-tx-id"
+                          type="text"
+                          required
+                          minLength={4}
+                          value={transactionIdInput}
+                          onChange={(e) => setTransactionIdInput(e.target.value)}
+                          placeholder="Enter Mobile Money Transaction ID"
+                          className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                        />
+                      </div>
+                    </div>
+
                     <p className="text-[11px] text-[#64748B] leading-relaxed">
-                      Send your deposit (minimum UGX 10,000) to the selected MTN or Airtel number
-                      above, then tap Confirm Deposit.
+                      Send at least UGX 10,000 to the selected MTN or Airtel number above, enter your
+                      sender phone number and Transaction ID, then submit for Admin approval. Your
+                      balance updates once Admin approves.
                     </p>
                   </div>
                 ) : (
-                  <input
-                    id="wallet-dest"
-                    type="text"
-                    required
-                    value={methodOrDest}
-                    onChange={(e) => setMethodOrDest(e.target.value)}
-                    placeholder={activeInvestor.phoneNumber}
-                    className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                  />
+                  <div className="space-y-3">
+                    {isWithdrawalAccountBound && (
+                      <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <p className="text-[11px] font-medium text-[#065F46]/80">
+                            Bound Payout Account
+                          </p>
+                          <p className="font-bold text-[#0F172A] mt-0.5">
+                            {activeInvestor.boundName} ·{' '}
+                            <span className="font-mono tabular-nums">
+                              {activeInvestor.boundPhoneNumber}
+                            </span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalMode(null);
+                            onNavigate('my-account');
+                          }}
+                          className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                        >
+                          Edit in My account
+                        </button>
+                      </div>
+                    )}
+
+                    <input
+                      id="wallet-dest"
+                      type="text"
+                      required
+                      readOnly={isWithdrawalAccountBound}
+                      value={methodOrDest}
+                      onChange={(e) => setMethodOrDest(e.target.value)}
+                      placeholder={
+                        activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
+                      }
+                      className={`w-full px-3.5 py-2.5 font-mono text-sm border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                        isWithdrawalAccountBound ? 'bg-[#F1F5F9]' : 'bg-[#F8FAFC]'
+                      }`}
+                    />
+
+                    <div>
+                      <label
+                        htmlFor="wallet-withdraw-password"
+                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                      >
+                        Withdrawal Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="wallet-withdraw-password"
+                          type={showWithdrawPassword ? 'text' : 'password'}
+                          required
+                          minLength={4}
+                          disabled={!isWithdrawalAccountBound}
+                          value={withdrawPasswordInput}
+                          onChange={(e) => setWithdrawPasswordInput(e.target.value)}
+                          placeholder={
+                            isWithdrawalAccountBound
+                              ? 'Enter your bound withdrawal password'
+                              : 'Bind your account in My account first'
+                          }
+                          className="w-full px-3.5 py-2.5 pr-10 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowWithdrawPassword((prev) => !prev)}
+                          aria-label={
+                            showWithdrawPassword
+                              ? 'Hide withdrawal password'
+                              : 'Show withdrawal password'
+                          }
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#64748B] cursor-pointer"
+                        >
+                          {showWithdrawPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -875,18 +1190,34 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
               <button
                 type="submit"
-                disabled={modalMode === 'withdraw' && !hasActiveBell}
+                disabled={
+                  modalMode === 'withdraw' &&
+                  (!hasActiveBell ||
+                    !withdrawalWindow.isOpen ||
+                    Boolean(activeInvestor.withdrawFrozen) ||
+                    !isWithdrawalAccountBound)
+                }
                 className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] ${
-                  modalMode === 'withdraw' && !hasActiveBell
+                  modalMode === 'withdraw' &&
+                  (!hasActiveBell ||
+                    !withdrawalWindow.isOpen ||
+                    Boolean(activeInvestor.withdrawFrozen) ||
+                    !isWithdrawalAccountBound)
                     ? 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
                     : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer'
                 }`}
               >
                 {modalMode === 'deposit'
-                  ? `Confirm Deposit (${formatCurrency(amountInput)})`
-                  : hasActiveBell
-                  ? `Confirm Withdrawal (${formatCurrency(amountInput)})`
-                  : 'Withdrawal Locked (Active Bell Required)'}
+                  ? `Submit Deposit for Approval (${formatCurrency(amountInput)})`
+                  : activeInvestor.withdrawFrozen
+                  ? 'Withdrawals Frozen on Account'
+                  : !isWithdrawalAccountBound
+                  ? 'Bind Account in My account First'
+                  : !hasActiveBell
+                  ? 'Withdrawal Locked (Active Bell Required)'
+                  : !withdrawalWindow.isOpen
+                  ? `Withdrawals Open ${withdrawalWindow.windowLabel}`
+                  : `Submit Withdrawal (${formatCurrency(withdrawNetAmount)} Net)`}
               </button>
             </form>
           </div>

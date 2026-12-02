@@ -1,22 +1,17 @@
 import { useState } from 'react';
+import { Bell } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import { AppView, InvestmentFund } from '../types/investment';
+import { VIP_PLAN_IMAGE_URL } from '../data/funds';
+import { AppView } from '../types/investment';
 import { formatCurrency } from '../utils/finance';
-import { FundMarketplace } from './FundMarketplace';
 
 interface VipPlanViewProps {
-  selectedFundForModal: InvestmentFund | null;
-  onSelectFundForModal: (fund: InvestmentFund | null) => void;
   onNavigate: (view: AppView) => void;
 }
 
-export function VipPlanView({
-  selectedFundForModal,
-  onSelectFundForModal,
-  onNavigate,
-}: VipPlanViewProps) {
+export function VipPlanView({ onNavigate }: VipPlanViewProps) {
   const { vipPlans, activeInvestor, investVipPlan } = usePlatform();
-  const [subTab, setSubTab] = useState<'vip' | 'funds'>('vip');
+  const [vipImgFailed, setVipImgFailed] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusSuccess, setStatusSuccess] = useState<string | null>(null);
 
@@ -31,55 +26,30 @@ export function VipPlanView({
     }
 
     setStatusSuccess(
-      `Activated ${planName} (${formatCurrency(price)}). Today's earnings and active investments have been updated.`
+      `Activated ${planName} (${formatCurrency(price)}). Daily income will be credited automatically at 00:00 Uganda Time (EAT).`
     );
   };
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 pb-28 lg:pb-14">
-      {/* Header & Sub-tab Selector */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2E8F0] pb-5">
         <div>
           <p className="text-xs font-medium text-[#2563EB]">Curated Yield Plans</p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0F172A] mt-0.5">
-            Vip plan &amp; Festival Funds
+            Vip plan
           </h1>
           <p className="mt-1.5 text-sm text-[#64748B]">
-            12 VIP investment tiers from UGX 10,000 to UGX 2,000,000 — all calculated at 25% daily for 90 days.
+            12 VIP investment tiers from UGX 10,000 to UGX 2,000,000 — 25% daily income credited automatically at 00:00 Uganda Time (EAT) for 90 days.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="text-left sm:text-right mr-2">
+          <div className="text-left sm:text-right">
             <span className="text-xs text-[#64748B]">Account Balance</span>
             <p className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">
               {formatCurrency(activeInvestor.cashBalance)}
             </p>
-          </div>
-
-          <div className="inline-flex items-center gap-1 p-1 bg-[#E8EEF7] border border-[#E2E8F0] rounded-xl">
-            <button
-              type="button"
-              onClick={() => setSubTab('vip')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                subTab === 'vip'
-                  ? 'bg-white text-[#0F172A] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
-              }`}
-            >
-              Vip plan
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('funds')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                subTab === 'funds'
-                  ? 'bg-white text-[#0F172A] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
-              }`}
-            >
-              Festival Funds
-            </button>
           </div>
         </div>
       </div>
@@ -116,14 +86,32 @@ export function VipPlanView({
         </div>
       )}
 
-      {subTab === 'vip' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {vipPlans.map((plan) => (
-            <article
-              key={plan.id}
-              className="bg-white border border-[#E2E8F0] rounded-2xl p-6 shadow-xs flex flex-col justify-between"
-            >
-              <div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {vipPlans.map((plan) => (
+          <article
+            key={plan.id}
+            className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden shadow-xs flex flex-col justify-between"
+          >
+            <div>
+              <div className="relative aspect-square w-full overflow-hidden bg-[#F8FAFC] border-b border-[#E2E8F0]">
+                {!vipImgFailed ? (
+                  <img
+                    src={VIP_PLAN_IMAGE_URL}
+                    alt={`${plan.tierLabel} · ${plan.name} Bell Festival festive edition`}
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    onError={() => setVipImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E] p-4 text-center">
+                    <Bell className="w-8 h-8" aria-hidden="true" />
+                    <p className="text-xs font-bold">{plan.tierLabel} · {plan.name}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-6 pb-0">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono font-semibold text-[#2563EB]">
                     {plan.tierLabel}
@@ -161,28 +149,20 @@ export function VipPlanView({
                   </div>
                 </dl>
               </div>
+            </div>
 
-              <div className="mt-6 pt-4 border-t border-[#E2E8F0]">
-                <button
-                  type="button"
-                  onClick={() => handleInvestVip(plan.id, `${plan.tierLabel} · ${plan.name}`, plan.price)}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                >
-                  Invest {formatCurrency(plan.price)}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : (
-        <div className="-mx-4 sm:-mx-6 -my-10">
-          <FundMarketplace
-            selectedFundForModal={selectedFundForModal}
-            onSelectFundForModal={onSelectFundForModal}
-            onNavigateVault={() => onNavigate('my-page')}
-          />
-        </div>
-      )}
+            <div className="p-6 pt-4 mt-6 border-t border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => handleInvestVip(plan.id, `${plan.tierLabel} · ${plan.name}`, plan.price)}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+              >
+                Invest {formatCurrency(plan.price)}
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }

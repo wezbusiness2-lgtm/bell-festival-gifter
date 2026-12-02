@@ -19,6 +19,7 @@ interface TierColumnConfig {
 export function MyTeamView({ onNavigate }: MyTeamViewProps) {
   const {
     activeInvestor,
+    isAuthenticated,
     holdings,
     tier1Members,
     tier2Members,
@@ -29,7 +30,9 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const inviteUrl = `${window.location.origin}/?ref=${activeInvestor.myReferralCode}`;
+  const inviteUrl = isAuthenticated
+    ? `${window.location.origin}/?ref=${activeInvestor.myReferralCode}`
+    : '';
 
   const investedByOwner = useMemo(() => {
     const map = new Map<string, number>();
@@ -130,40 +133,69 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
       </div>
 
       {/* Invite Code & Share Strip */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-        <div className="lg:col-span-5">
-          <p className="text-xs font-medium text-[#64748B]">Your Referral Code</p>
-          <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-2.5">
-            <span className="font-mono text-lg font-bold text-[#0F172A] tracking-wide">
-              {activeInvestor.myReferralCode}
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedCode ? 'Copied' : 'Copy Code'}
-            </button>
+      {isAuthenticated ? (
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-5">
+            <p className="text-xs font-medium text-[#64748B]">Your Referral Code</p>
+            <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-2.5">
+              <span className="font-mono text-lg font-bold text-[#0F172A] tracking-wide">
+                {activeInvestor.myReferralCode}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCode ? 'Copied' : 'Copy Code'}
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div className="lg:col-span-7">
-          <p className="text-xs font-medium text-[#64748B]">Share Invitation Link</p>
-          <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-3">
-            <span className="font-mono text-xs text-[#475569] truncate">
-              {inviteUrl}
-            </span>
+          <div className="lg:col-span-7">
+            <p className="text-xs font-medium text-[#64748B]">Share Invitation Link</p>
+            <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-3">
+              <span className="font-mono text-xs text-[#475569] truncate">
+                {inviteUrl}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedLink ? 'Copied' : 'Copy Link'}
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-bold text-[#0F172A]">
+              Register or Log In to unlock your personal Referral Code
+            </p>
+            <p className="text-xs text-[#64748B] mt-0.5">
+              Once signed in, your unique referral code and 3-tier team commissions appear here.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleCopyLink}
-              className="text-xs font-semibold text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => onNavigate('login')}
+              className="px-4 py-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#0F172A] hover:bg-white cursor-pointer"
             >
-              {copiedLink ? 'Copied' : 'Copy Link'}
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('register')}
+              className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+            >
+              Register
             </button>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Bold Total Team Summary Banner */}
       <section className="bg-[#0F172A] text-white rounded-2xl p-5 sm:p-6 shadow-xs">

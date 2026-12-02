@@ -48,13 +48,23 @@ export interface InvestorProfile {
   username: string;
   phoneNumber: string;
   email?: string;
+  boundPhoneNumber?: string;
+  boundName?: string;
+  withdrawalPassword?: string;
+  accountBoundAt?: string;
   referralCode?: string; // Code used when this user registered
   myReferralCode: string; // Code this user shares to invite their team
   password?: string;
   location: string;
+  role?: 'admin' | 'investor';
   cashBalance: number;
   todayEarnings: number;
+  lastEarningsUgandaDate?: string;
   lastCheckInDate?: string;
+  isBanned?: boolean;
+  bannedAt?: string;
+  withdrawFrozen?: boolean;
+  withdrawFrozenAt?: string;
   createdAt?: string;
 }
 
@@ -70,6 +80,8 @@ export interface PortfolioHolding {
   targetApy: number;
   dailyEarnings?: number;
   durationDays?: number;
+  daysCredited?: number;
+  lastCreditedUgandaDate?: string;
   originType: 'direct' | 'vip_plan';
   acquiredAt: string;
 }
@@ -78,10 +90,13 @@ export type TransactionType =
   | 'deposit'
   | 'withdraw'
   | 'invest'
+  | 'daily_income'
   | 'referral_bonus'
   | 'check_in'
   | 'admin_bonus'
   | 'admin_adjustment';
+
+export type TransactionStatus = 'pending' | 'approved' | 'rejected';
 
 export interface LedgerTransaction {
   id: string;
@@ -92,5 +107,12 @@ export interface LedgerTransaction {
   amount: number;
   signedDelta: number;
   referenceCode?: string;
+  status?: TransactionStatus;
+  senderPhone?: string;
+  depositChannel?: string;
+  transactionId?: string;
+  taxAmount?: number;
+  netAmount?: number;
+  reviewedAt?: string;
   createdAt: string;
 }

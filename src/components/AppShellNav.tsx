@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Home, Layers, Menu, Plus, User, Users, X } from 'lucide-react';
+import { Home, Layers, Menu, User, Users, X } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 
@@ -16,13 +16,15 @@ const PRIMARY_TABS: { id: AppView; label: string }[] = [
 ];
 
 export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
-  const { activeInvestor } = usePlatform();
+  const { activeInvestor, isAuthenticated, isAdmin } = usePlatform();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const initial = (activeInvestor.name || activeInvestor.username || 'B')
-    .trim()
-    .charAt(0)
-    .toUpperCase();
+  const initial = isAuthenticated
+    ? (activeInvestor.name || activeInvestor.username || 'B')
+        .trim()
+        .charAt(0)
+        .toUpperCase()
+    : 'B';
 
   const handleSelect = (view: AppView) => {
     onNavigate(view);
@@ -114,24 +116,19 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
             })}
           </nav>
 
-          {/* Mobile Right: Avatar Circle | Desktop Right: Single Primary Action */}
+          {/* Mobile Right: Avatar Circle */}
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => handleSelect('my-account')}
-              aria-label={`Open My account (${activeInvestor.name})`}
+              aria-label={
+                isAuthenticated
+                  ? `Open My account (${activeInvestor.name})`
+                  : 'Open My account (Sign in or Register)'
+              }
               className="lg:hidden w-11 h-11 rounded-full bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-center text-sm font-bold text-[#2563EB] hover:bg-[#EEF2F8] transition-colors cursor-pointer"
             >
               {initial}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelect('vip-plan')}
-              className="hidden lg:inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Invest Now
             </button>
           </div>
         </div>
@@ -152,7 +149,9 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
                   <p className="font-display text-xl font-semibold text-[#0F172A]">
                     Bell Festival Gifter
                   </p>
-                  <p className="text-xs text-[#64748B]">@{activeInvestor.username}</p>
+                  <p className="text-xs text-[#64748B]">
+                    {isAuthenticated ? `@${activeInvestor.username}` : 'Not signed in'}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -171,7 +170,7 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
                     { id: 'vip-plan', label: 'Vip plan' },
                     { id: 'my-team', label: 'My team' },
                     { id: 'my-account', label: 'My account' },
-                    { id: 'admin', label: 'Admin Dashboard' },
+                    { id: 'admin', label: isAdmin ? 'Admin Dashboard' : 'Admin Portal' },
                     { id: 'login', label: 'Log In / Reset Password' },
                     { id: 'register', label: 'Register Investor' },
                   ] as const
@@ -200,12 +199,12 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar matching screenshot (4 tabs + center + FAB) */}
+      {/* Mobile Fixed Bottom Navigation Bar (4 primary tabs) */}
       <nav
         aria-label="Bottom Navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E2E8F0]"
       >
-        <div className="max-w-md mx-auto px-2 h-16 grid grid-cols-5 items-center">
+        <div className="max-w-md mx-auto px-2 h-16 grid grid-cols-4 items-center">
           <button
             type="button"
             onClick={() => handleSelect('my-page')}
@@ -227,21 +226,6 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
             <Layers className="w-5 h-5" />
             <span className="text-[11px] font-medium mt-0.5 whitespace-nowrap">Vip plan</span>
           </button>
-
-          {/* Center Elevated + Action */}
-          <div className="flex flex-col items-center justify-center -mt-5">
-            <button
-              type="button"
-              onClick={() => handleSelect('vip-plan')}
-              aria-label="Invest in VIP plan"
-              className="w-12 h-12 rounded-full bg-[#2563EB] text-white shadow-md shadow-[#2563EB]/30 border-4 border-[#F3F6FB] flex items-center justify-center hover:bg-[#1D4ED8] active:scale-95 transition-transform cursor-pointer"
-            >
-              <Plus className="w-5 h-5" />
-            </button>
-            <span className="text-[10px] font-semibold text-[#2563EB] mt-0.5 whitespace-nowrap">
-              Invest
-            </span>
-          </div>
 
           <button
             type="button"

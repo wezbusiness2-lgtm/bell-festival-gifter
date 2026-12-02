@@ -12,12 +12,14 @@ import { MyAccountView } from './components/MyAccountView';
 import { MyPageView } from './components/MyPageView';
 import { MyTeamView } from './components/MyTeamView';
 import { VipPlanView } from './components/VipPlanView';
-import { PlatformProvider } from './context/PlatformContext';
-import { AppView, InvestmentFund } from './types/investment';
+import { PlatformProvider, usePlatform } from './context/PlatformContext';
+import { AppView } from './types/investment';
 
-export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('my-page');
-  const [modalFund, setModalFund] = useState<InvestmentFund | null>(null);
+function AppContent() {
+  const { isAuthenticated } = usePlatform();
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    isAuthenticated ? 'my-page' : 'register'
+  );
 
   const handleNavigate = (view: AppView) => {
     setActiveView(view);
@@ -25,37 +27,37 @@ export default function App() {
   };
 
   return (
+    <div className="min-h-screen flex flex-col bg-[#F3F6FB] text-[#0F172A]">
+      <AppShellNav activeView={activeView} onNavigate={handleNavigate} />
+
+      <main className="flex-1">
+        {activeView === 'my-page' && <MyPageView onNavigate={handleNavigate} />}
+
+        {activeView === 'vip-plan' && <VipPlanView onNavigate={handleNavigate} />}
+
+        {activeView === 'my-team' && <MyTeamView onNavigate={handleNavigate} />}
+
+        {activeView === 'my-account' && <MyAccountView onNavigate={handleNavigate} />}
+
+        {(activeView === 'login' || activeView === 'register') && (
+          <InvestorRegister
+            initialMode={activeView === 'register' ? 'register' : 'login'}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeView === 'admin' && <AdminDashboardView onNavigate={handleNavigate} />}
+      </main>
+
+      <Footer onNavigate={handleNavigate} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
     <PlatformProvider>
-      <div className="min-h-screen flex flex-col bg-[#F3F6FB] text-[#0F172A]">
-        <AppShellNav activeView={activeView} onNavigate={handleNavigate} />
-
-        <main className="flex-1">
-          {activeView === 'my-page' && <MyPageView onNavigate={handleNavigate} />}
-
-          {activeView === 'vip-plan' && (
-            <VipPlanView
-              selectedFundForModal={modalFund}
-              onSelectFundForModal={setModalFund}
-              onNavigate={handleNavigate}
-            />
-          )}
-
-          {activeView === 'my-team' && <MyTeamView onNavigate={handleNavigate} />}
-
-          {activeView === 'my-account' && <MyAccountView onNavigate={handleNavigate} />}
-
-          {(activeView === 'login' || activeView === 'register') && (
-            <InvestorRegister
-              initialMode={activeView === 'register' ? 'register' : 'login'}
-              onNavigate={handleNavigate}
-            />
-          )}
-
-          {activeView === 'admin' && <AdminDashboardView onNavigate={handleNavigate} />}
-        </main>
-
-        <Footer onNavigate={handleNavigate} />
-      </div>
+      <AppContent />
     </PlatformProvider>
   );
 }

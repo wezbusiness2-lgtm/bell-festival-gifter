@@ -1,6 +1,8 @@
 import { InvestmentFund } from '../types/investment';
 
 export const HERO_IMAGE_URL = '/src/assets/images/hero_festival_wealth_1796128544922.jpg';
+export const VIP_PLAN_IMAGE_URL = '/src/assets/images/bell_christmas_vip_1796201535549.jpg';
+export const CHRISTMAS_WISHES_IMAGE_URL = '/src/assets/images/bell_christmas_wishes_1796202981868.jpg';
 
 export const CURATED_FUNDS: InvestmentFund[] = [
   {
