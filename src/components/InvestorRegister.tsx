@@ -1,8 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { usePlatform } from '../context/PlatformContext';
+import { DEFAULT_PLATFORM_REFERRAL_CODE, usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 import { formatCurrency } from '../utils/finance';
+
+const PENDING_REF_STORAGE_KEY = 'bfg_pending_ref_code';
+
+function resolveAutoReferralCode(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlRef = (params.get('ref') || params.get('referral') || '').trim().toUpperCase();
+      if (/^[A-Z0-9_-]{3,24}$/.test(urlRef)) {
+        window.sessionStorage.setItem(PENDING_REF_STORAGE_KEY, urlRef);
+        return urlRef;
+      }
+      const savedRef = (window.sessionStorage.getItem(PENDING_REF_STORAGE_KEY) || '')
+        .trim()
+        .toUpperCase();
+      if (/^[A-Z0-9_-]{3,24}$/.test(savedRef)) {
+        return savedRef;
+      }
+    } catch {
+      // Ignore storage access failures
+    }
+  }
+  return DEFAULT_PLATFORM_REFERRAL_CODE;
+}
 
 interface InvestorRegisterProps {
   initialMode?: 'login' | 'register';
@@ -19,6 +43,7 @@ export function InvestorRegister({
     registerInvestor,
     signInInvestor,
     findInvestorByPhone,
+    findInvestorByReferralCode,
     resetPasswordByPhone,
   } = usePlatform();
 
@@ -47,7 +72,7 @@ export function InvestorRegister({
   const [username, setUsername] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
-  const [referralCode, setReferralCode] = useState('');
+  const [referralCode, setReferralCode] = useState<string>(resolveAutoReferralCode);
   const [password, setPassword] = useState('');
   const [verifyPassword, setVerifyPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -56,6 +81,11 @@ export function InvestorRegister({
   const [error, setError] = useState<string | null>(null);
   const [registeredName, setRegisteredName] = useState<string | null>(null);
   const [registeredBalance, setRegisteredBalance] = useState<number | null>(null);
+
+  const matchedSponsor = useMemo(
+    () => findInvestorByReferralCode(referralCode),
+    [findInvestorByReferralCode, referralCode]
+  );
 
   const matchedResetAccount = useMemo(
     () => findInvestorByPhone(resetPhone),
@@ -126,7 +156,7 @@ export function InvestorRegister({
     setUsername('');
     setPhoneNumber('');
     setEmail('');
-    setReferralCode('');
+    setReferralCode(resolveAutoReferralCode());
     setPassword('');
     setVerifyPassword('');
   };
@@ -570,16 +600,22 @@ export function InvestorRegister({
                       htmlFor="reg-referral"
                       className="block text-xs font-medium text-[#14171A] mb-1.5"
                     >
-                      Referral Code <span className="text-[#5C626B] font-normal">(Optional)</span>
+                      Referral Code <span className="text-[#B45309]">*</span>
                     </label>
                     <input
                       id="reg-referral"
                       type="text"
+                      required
                       value={referralCode}
                       onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. BELL2026"
+                      placeholder={DEFAULT_PLATFORM_REFERRAL_CODE}
                       className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
                     />
+                    <p className="mt-1 text-[11px] text-[#5C626B]">
+                      {matchedSponsor
+                        ? `Sponsor: ${matchedSponsor.name} (${matchedSponsor.myReferralCode})`
+                        : 'Compulsory · Auto-filled from invite link or official sponsor'}
+                    </p>
                   </div>
                 </div>
 

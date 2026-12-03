@@ -85,6 +85,7 @@ export function AdminDashboardView() {
   const [selectedReviewInvestorId, setSelectedReviewInvestorId] = useState<string | null>(null);
   const [confirmDeleteInvestorId, setConfirmDeleteInvestorId] = useState<string | null>(null);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [isResettingAll, setIsResettingAll] = useState(false);
   const [accountMgmtSuccess, setAccountMgmtSuccess] = useState<string | null>(null);
   const [accountMgmtError, setAccountMgmtError] = useState<string | null>(null);
 
@@ -426,10 +427,12 @@ export function AdminDashboardView() {
     setAccountMgmtSuccess(`Deleted investor account ${inv.name} (@${inv.username}).`);
   };
 
-  const handleDeleteAllAccountsAndRefresh = () => {
+  const handleDeleteAllAccountsAndRefresh = async () => {
     setAccountMgmtError(null);
     setAccountMgmtSuccess(null);
-    const res = adminDeleteAllAccounts({ resetAdminPassword: false });
+    setIsResettingAll(true);
+    const res = await adminDeleteAllAccounts({ resetAdminPassword: false });
+    setIsResettingAll(false);
     if (!res.ok) {
       setAccountMgmtError(res.error ?? 'Could not reset platform accounts.');
       return;
@@ -1489,10 +1492,11 @@ export function AdminDashboardView() {
                 <div className="inline-flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleDeleteAllAccountsAndRefresh}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] whitespace-nowrap cursor-pointer"
+                    disabled={isResettingAll}
+                    onClick={() => void handleDeleteAllAccountsAndRefresh()}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] disabled:opacity-60 whitespace-nowrap cursor-pointer"
                   >
-                    Confirm Delete All &amp; Refresh
+                    {isResettingAll ? 'Deleting...' : 'Confirm Delete All & Refresh'}
                   </button>
                   <button
                     type="button"

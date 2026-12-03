@@ -1,0 +1,374 @@
+{
+  "entities": {
+    "InvestorProfile": {
+      "title": "InvestorProfile",
+      "description": "Registered investor or platform administrator profile including balances, bound payout credentials, referral linkage, and moderation flags.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique investor or admin document identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the investor or admin."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_.-]{3,32}$",
+          "description": "Unique handle for the investor or admin."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "description": "Registered phone number used for sign-in and password recovery."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Optional contact or owner email address."
+        },
+        "boundPhoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "description": "Bound payout mobile money phone number."
+        },
+        "boundName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Registered mobile money account name for payouts."
+        },
+        "withdrawalPassword": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "description": "Withdrawal authorization password set in Bind Account."
+        },
+        "accountBoundAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when payout account was bound."
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_-]{3,24}$",
+          "description": "Referral code of the inviting sponsor (mandatory for investor registration)."
+        },
+        "myReferralCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_-]{3,24}$",
+          "description": "Unique referral code shared by this user to invite downline members."
+        },
+        "password": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "description": "Account sign-in password."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Account role/region label."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "investor"],
+          "description": "Role classification for access separation."
+        },
+        "cashBalance": {
+          "type": "number",
+          "description": "Available cash balance in UGX."
+        },
+        "todayEarnings": {
+          "type": "number",
+          "description": "Earnings accumulated today in Uganda Time (EAT)."
+        },
+        "lastEarningsUgandaDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Last Uganda Time date key (YYYY-MM-DD) for todayEarnings."
+        },
+        "lastCheckInDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Last Uganda Time date key (YYYY-MM-DD) when daily check-in was claimed."
+        },
+        "isBanned": {
+          "type": "boolean",
+          "description": "Whether the investor account is banned by Admin."
+        },
+        "bannedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when account was banned."
+        },
+        "withdrawFrozen": {
+          "type": "boolean",
+          "description": "Whether withdrawals are frozen by Admin."
+        },
+        "withdrawFrozenAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when withdrawals were frozen."
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO creation timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "username",
+        "phoneNumber",
+        "myReferralCode",
+        "location",
+        "cashBalance",
+        "todayEarnings",
+        "createdAt"
+      ]
+    },
+    "PortfolioHolding": {
+      "title": "PortfolioHolding",
+      "description": "Active VIP Bell plan or direct fund holding owned by an investor.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique holding identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Investor ID owning this holding."
+        },
+        "fundId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "VIP plan or fund ID."
+        },
+        "fundName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the VIP plan or fund."
+        },
+        "ticker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Short tier or fund ticker."
+        },
+        "riskTier": {
+          "type": "string",
+          "enum": ["Conservative", "Balanced", "Growth"],
+          "description": "Risk tier classification."
+        },
+        "principalAmount": {
+          "type": "number",
+          "description": "Principal amount invested in UGX."
+        },
+        "currentValue": {
+          "type": "number",
+          "description": "Current cumulative value including credited daily returns in UGX."
+        },
+        "targetApy": {
+          "type": "number",
+          "description": "Target daily or annual yield percentage."
+        },
+        "dailyEarnings": {
+          "type": "number",
+          "description": "Fixed daily income payout in UGX at 00:00 Uganda Time."
+        },
+        "durationDays": {
+          "type": "number",
+          "description": "Total plan duration in days."
+        },
+        "daysCredited": {
+          "type": "number",
+          "description": "Number of 00:00 EAT daily payouts credited so far."
+        },
+        "lastCreditedUgandaDate": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Last Uganda Time date key credited."
+        },
+        "originType": {
+          "type": "string",
+          "enum": ["direct", "vip_plan"],
+          "description": "Whether holding came from VIP plan or direct allocation."
+        },
+        "acquiredAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when holding was created."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fundId",
+        "fundName",
+        "ticker",
+        "riskTier",
+        "principalAmount",
+        "currentValue",
+        "targetApy",
+        "originType",
+        "acquiredAt"
+      ]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Financial ledger event for deposits, withdrawals, investments, daily income, referral bonuses, check-ins, and admin adjustments.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique transaction ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Investor ID associated with this transaction."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "deposit",
+            "withdraw",
+            "invest",
+            "daily_income",
+            "referral_bonus",
+            "check_in",
+            "admin_bonus",
+            "admin_adjustment"
+          ],
+          "description": "Ledger transaction type."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Human-readable ledger entry description."
+        },
+        "fundName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Associated plan or fund name if applicable."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Absolute transaction amount in UGX."
+        },
+        "signedDelta": {
+          "type": "number",
+          "description": "Signed wallet impact in UGX."
+        },
+        "referenceCode": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Reference code or date stamp."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval status for deposits and withdrawals."
+        },
+        "senderPhone": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Sender mobile money phone number."
+        },
+        "depositChannel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Mobile money network channel."
+        },
+        "transactionId": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "External mobile money transaction ID."
+        },
+        "taxAmount": {
+          "type": "number",
+          "description": "Withdrawal tax deducted in UGX."
+        },
+        "netAmount": {
+          "type": "number",
+          "description": "Net payout amount after tax in UGX."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when Admin approved or rejected the request."
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when the transaction was recorded."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "type",
+        "title",
+        "amount",
+        "signedDelta",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/investors/{investorId}": {
+      "schema": {
+        "$ref": "#/entities/InvestorProfile"
+      },
+      "description": "All investor and administrator accounts synced across Investor App and Admin App."
+    },
+    "/holdings/{holdingId}": {
+      "schema": {
+        "$ref": "#/entities/PortfolioHolding"
+      },
+      "description": "Active VIP plans and fund allocations owned by investors."
+    },
+    "/transactions/{transactionId}": {
+      "schema": {
+        "$ref": "#/entities/LedgerTransaction"
+      },
+      "description": "Immutable and admin-reviewed ledger transactions for all investors."
+    }
+  }
+}

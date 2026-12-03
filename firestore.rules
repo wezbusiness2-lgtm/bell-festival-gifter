@@ -1,0 +1,219 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptString(data, key, minLen, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() >= minLen && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptNumber(data, key, minVal) {
+      return !(key in data) || ((data[key] is int || data[key] is float) && data[key] >= minVal);
+    }
+
+    function isOptUgandaDate(data, key) {
+      return !(key in data) || (data[key] is string && data[key].size() == 10 && data[key].matches('^\\d{4}-\\d{2}-\\d{2}$'));
+    }
+
+    function isValidInvestor(data, docId) {
+      return data.keys().hasAll([
+          'id', 'name', 'username', 'phoneNumber', 'myReferralCode',
+          'location', 'cashBalance', 'todayEarnings', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'username', 'phoneNumber', 'email',
+          'boundPhoneNumber', 'boundName', 'withdrawalPassword', 'accountBoundAt',
+          'referralCode', 'myReferralCode', 'password', 'location', 'role',
+          'cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate',
+          'isBanned', 'bannedAt', 'withdrawFrozen', 'withdrawFrozenAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == docId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 32
+        && data.username.matches('^[a-zA-Z0-9_.-]{3,32}$')
+        && data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 20
+        && data.myReferralCode is string && data.myReferralCode.size() >= 3 && data.myReferralCode.size() <= 24
+        && data.myReferralCode.matches('^[A-Z0-9_-]{3,24}$')
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 80
+        && (data.cashBalance is int || data.cashBalance is float) && data.cashBalance >= 0 && data.cashBalance <= 10000000000
+        && (data.todayEarnings is int || data.todayEarnings is float) && data.todayEarnings >= 0 && data.todayEarnings <= 10000000000
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && isOptString(data, 'email', 3, 120)
+        && isOptString(data, 'boundPhoneNumber', 7, 20)
+        && isOptString(data, 'boundName', 2, 60)
+        && isOptString(data, 'withdrawalPassword', 4, 64)
+        && isOptString(data, 'accountBoundAt', 10, 40)
+        && isOptString(data, 'password', 8, 128)
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 3 && data.referralCode.size() <= 24 && data.referralCode.matches('^[A-Z0-9_-]{3,24}$')))
+        && (!('role' in data) || data.role in ['admin', 'investor'])
+        && isOptUgandaDate(data, 'lastEarningsUgandaDate')
+        && isOptUgandaDate(data, 'lastCheckInDate')
+        && isOptBool(data, 'isBanned')
+        && isOptString(data, 'bannedAt', 10, 40)
+        && isOptBool(data, 'withdrawFrozen')
+        && isOptString(data, 'withdrawFrozenAt', 10, 40);
+    }
+
+    function isValidHolding(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'fundId', 'fundName', 'ticker', 'riskTier',
+          'principalAmount', 'currentValue', 'targetApy', 'originType', 'acquiredAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'fundId', 'fundName', 'ticker', 'riskTier',
+          'principalAmount', 'currentValue', 'targetApy', 'dailyEarnings',
+          'durationDays', 'daysCredited', 'lastCreditedUgandaDate',
+          'originType', 'acquiredAt'
+        ])
+        && isValidId(data.id)
+        && data.id == docId
+        && isValidId(data.ownerId)
+        && data.fundId is string && data.fundId.size() >= 1 && data.fundId.size() <= 80
+        && data.fundName is string && data.fundName.size() >= 1 && data.fundName.size() <= 120
+        && data.ticker is string && data.ticker.size() >= 1 && data.ticker.size() <= 24
+        && data.riskTier in ['Conservative', 'Balanced', 'Growth']
+        && (data.principalAmount is int || data.principalAmount is float) && data.principalAmount > 0 && data.principalAmount <= 10000000000
+        && (data.currentValue is int || data.currentValue is float) && data.currentValue >= 0 && data.currentValue <= 100000000000
+        && (data.targetApy is int || data.targetApy is float) && data.targetApy >= 0 && data.targetApy <= 1000
+        && data.originType in ['direct', 'vip_plan']
+        && data.acquiredAt is string && data.acquiredAt.size() >= 10 && data.acquiredAt.size() <= 40
+        && isOptNumber(data, 'dailyEarnings', 0)
+        && isOptNumber(data, 'durationDays', 1)
+        && isOptNumber(data, 'daysCredited', 0)
+        && isOptUgandaDate(data, 'lastCreditedUgandaDate');
+    }
+
+    function isValidTransaction(data, docId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'type', 'title', 'amount', 'signedDelta', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'type', 'title', 'fundName', 'amount', 'signedDelta',
+          'referenceCode', 'status', 'senderPhone', 'depositChannel',
+          'transactionId', 'taxAmount', 'netAmount', 'reviewedAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == docId
+        && isValidId(data.ownerId)
+        && data.type in [
+          'deposit', 'withdraw', 'invest', 'daily_income',
+          'referral_bonus', 'check_in', 'admin_bonus', 'admin_adjustment'
+        ]
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (data.amount is int || data.amount is float) && data.amount >= 0 && data.amount <= 10000000000
+        && (data.signedDelta is int || data.signedDelta is float) && data.signedDelta >= -10000000000 && data.signedDelta <= 10000000000
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && isOptString(data, 'fundName', 1, 120)
+        && isOptString(data, 'referenceCode', 1, 80)
+        && (!('status' in data) || data.status in ['pending', 'approved', 'rejected'])
+        && isOptString(data, 'senderPhone', 1, 24)
+        && isOptString(data, 'depositChannel', 1, 40)
+        && isOptString(data, 'transactionId', 1, 80)
+        && isOptNumber(data, 'taxAmount', 0)
+        && isOptNumber(data, 'netAmount', 0)
+        && isOptString(data, 'reviewedAt', 10, 40);
+    }
+
+    match /test/connection {
+      allow get: if resource == null || resource.data.keys().size() >= 0;
+    }
+
+    match /investors/{investorId} {
+      allow get: if isValidId(investorId);
+      allow list: if resource.data.id is string;
+
+      allow create: if isValidId(investorId)
+        && isValidInvestor(incoming(), investorId)
+        && (
+          (investorId == 'inv-akera' && incoming().role == 'admin') ||
+          (investorId != 'inv-akera'
+            && (!('role' in incoming()) || incoming().role == 'investor')
+            && 'referralCode' in incoming()
+            && incoming().referralCode is string
+            && incoming().referralCode.size() >= 3)
+        );
+
+      allow update: if isValidId(investorId)
+        && isValidInvestor(incoming(), investorId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (('role' in incoming() ? incoming().role : 'investor') == ('role' in existing() ? existing().role : 'investor'))
+        && (
+          // Action: Admin password claim/reset, referral commission credit, or platform reset
+          (existing().id == 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'cashBalance', 'todayEarnings'])) ||
+          // Action: Investor password reset
+          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['password'])) ||
+          // Action: Bind withdrawal account
+          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['boundPhoneNumber', 'boundName', 'withdrawalPassword', 'accountBoundAt'])) ||
+          // Action: Financial balance, earnings, or check-in update
+          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate'])) ||
+          // Action: Admin moderation (ban / freeze withdraw)
+          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['isBanned', 'bannedAt', 'withdrawFrozen', 'withdrawFrozenAt']))
+        );
+
+      allow delete: if isValidId(investorId)
+        && investorId != 'inv-akera'
+        && (!('role' in existing()) || existing().role != 'admin');
+    }
+
+    match /holdings/{holdingId} {
+      allow get: if isValidId(holdingId);
+      allow list: if resource.data.ownerId is string;
+
+      allow create: if isValidId(holdingId)
+        && isValidHolding(incoming(), holdingId);
+
+      allow update: if isValidId(holdingId)
+        && isValidHolding(incoming(), holdingId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().principalAmount == existing().principalAmount
+        && incoming().acquiredAt == existing().acquiredAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['daysCredited', 'lastCreditedUgandaDate', 'currentValue']);
+
+      allow delete: if isValidId(holdingId);
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isValidId(transactionId);
+      allow list: if resource.data.ownerId is string;
+
+      allow create: if isValidId(transactionId)
+        && isValidTransaction(incoming(), transactionId);
+
+      allow update: if isValidId(transactionId)
+        && isValidTransaction(incoming(), transactionId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().type == existing().type
+        && incoming().amount == existing().amount
+        && incoming().createdAt == existing().createdAt
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']);
+
+      allow delete: if isValidId(transactionId);
+    }
+  }
+}

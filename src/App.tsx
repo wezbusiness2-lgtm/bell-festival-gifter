@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Menu, Shield, X } from 'lucide-react';
 import { AppShellNav } from './components/AppShellNav';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
 import { InvestorRegister } from './components/InvestorRegister';
 import { MyAccountView } from './components/MyAccountView';
@@ -196,8 +197,10 @@ function AppRouter() {
 
 export default function App() {
   return (
-    <PlatformProvider>
-      <AppRouter />
-    </PlatformProvider>
+    <ErrorBoundary>
+      <PlatformProvider>
+        <AppRouter />
+      </PlatformProvider>
+    </ErrorBoundary>
   );
 }

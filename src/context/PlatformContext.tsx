@@ -1,6 +1,16 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  collection,
+  deleteField,
+  doc,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
 import { CURATED_FUNDS } from '../data/funds';
 import { VIP_PLANS } from '../data/vipPlans';
+import { db, handleFirestoreError, OperationType, sanitizeFirestoreDoc } from '../firebase';
 import {
   InvestmentFund,
   InvestorProfile,
@@ -16,6 +26,8 @@ import {
   WITHDRAW_TAX_RATE,
 } from '../utils/finance';
 
+export const DEFAULT_PLATFORM_REFERRAL_CODE = 'BELL-AKERA';
+
 interface PlatformPersistedState {
   activeInvestorId: string;
   adminAuthenticated?: boolean;
@@ -28,7 +40,7 @@ export interface RegisterInvestorInput {
   username: string;
   phoneNumber: string;
   email?: string;
-  referralCode?: string;
+  referralCode: string;
   password: string;
   verifyPassword: string;
 }
@@ -70,6 +82,7 @@ interface PlatformContextValue {
   transactions: LedgerTransaction[];
   activeInvestor: InvestorProfile;
   isAuthenticated: boolean;
+  isCloudReady: boolean;
   activeHoldings: PortfolioHolding[];
   tier1Members: InvestorProfile[];
   tier2Members: InvestorProfile[];
@@ -81,6 +94,7 @@ interface PlatformContextValue {
   signInInvestor: (phoneNumber: string, password: string) => ActionResult<InvestorProfile>;
   signOutInvestor: () => void;
   findInvestorByPhone: (phoneNumber: string) => InvestorProfile | undefined;
+  findInvestorByReferralCode: (code: string) => InvestorProfile | undefined;
   resetPasswordByPhone: (
     phoneNumber: string,
     newPassword: string,
@@ -133,21 +147,57 @@ interface PlatformContextValue {
   adminToggleBanInvestor: (investorId: string) => ActionResult<boolean>;
   adminToggleFreezeWithdraw: (investorId: string) => ActionResult<boolean>;
   adminDeleteInvestor: (investorId: string) => ActionResult;
-  adminDeleteAllAccounts: (options?: { resetAdminPassword?: boolean }) => ActionResult;
-  resetDemoPlatform: () => void;
+  adminDeleteAllAccounts: (options?: { resetAdminPassword?: boolean }) => Promise<ActionResult>;
+  resetDemoPlatform: () => Promise<void>;
 }
 
 const DAILY_CHECK_IN_REWARD = 300;
 const REFERRAL_TIER_RATES = [0.2, 0.02, 0.01] as const;
 
+const INVESTOR_OPT_STRING_KEYS = [
+  'email',
+  'boundPhoneNumber',
+  'boundName',
+  'withdrawalPassword',
+  'accountBoundAt',
+  'password',
+  'referralCode',
+  'lastEarningsUgandaDate',
+  'lastCheckInDate',
+  'bannedAt',
+  'withdrawFrozenAt',
+] as const;
+
+const TX_OPT_STRING_KEYS = [
+  'fundName',
+  'referenceCode',
+  'senderPhone',
+  'depositChannel',
+  'transactionId',
+  'reviewedAt',
+] as const;
+
+const HOLDING_OPT_STRING_KEYS = ['lastCreditedUgandaDate'] as const;
+
+function makeUniqueSuffix(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 function getTodayDateKey(): string {
   return getUgandaDateKey();
+}
+
+interface DailyIncomeSettlementResult {
+  nextState: PlatformPersistedState;
+  changedInvestors: InvestorProfile[];
+  changedHoldings: PortfolioHolding[];
+  createdTransactions: LedgerTransaction[];
 }
 
 function settleUgandaDailyIncome(
   prev: PlatformPersistedState,
   nowDate = new Date()
-): PlatformPersistedState {
+): DailyIncomeSettlementResult {
   const todayUgandaKey = getUgandaDateKey(nowDate);
   const investorById = new Map(prev.investors.map((inv) => [inv.id, inv]));
 
@@ -171,13 +221,19 @@ function settleUgandaDailyIncome(
   }
 
   if (!hasPendingIncome && !hasStaleTodayEarnings) {
-    return prev;
+    return {
+      nextState: prev,
+      changedInvestors: [],
+      changedHoldings: [],
+      createdTransactions: [],
+    };
   }
 
   const existingTxIds = new Set(prev.transactions.map((t) => t.id));
   const cashCredits = new Map<string, number>();
   const todayCredits = new Map<string, number>();
   const newTransactions: LedgerTransaction[] = [];
+  const changedHoldings: PortfolioHolding[] = [];
 
   const updatedHoldings = prev.holdings.map((h) => {
     if (h.originType !== 'vip_plan') return h;
@@ -214,7 +270,10 @@ function settleUgandaDailyIncome(
         id: txId,
         ownerId: h.ownerId,
         type: 'daily_income',
-        title: `Daily Income (00:00 Uganda Time) · ${h.fundName} · Day ${dayNumber}/${durationDays}`,
+        title: `Daily Income (00:00 EAT) · ${h.fundName} · Day ${dayNumber}/${durationDays}`.slice(
+          0,
+          200
+        ),
         fundName: h.fundName,
         amount: dailyPay,
         signedDelta: dailyPay,
@@ -223,14 +282,21 @@ function settleUgandaDailyIncome(
       });
     }
 
-    return {
+    if (totalAddedForHolding === 0) {
+      return h;
+    }
+
+    const updatedHolding: PortfolioHolding = {
       ...h,
       daysCredited: daysCredited + daysToCredit,
       lastCreditedUgandaDate: addDaysToUgandaDateKey(lastKey, daysToCredit),
       currentValue: Math.round((h.currentValue + totalAddedForHolding) * 100) / 100,
     };
+    changedHoldings.push(updatedHolding);
+    return updatedHolding;
   });
 
+  const changedInvestors: InvestorProfile[] = [];
   const updatedInvestors = prev.investors.map((inv) => {
     const addCash = cashCredits.get(inv.id) ?? 0;
     const addToday = todayCredits.get(inv.id) ?? 0;
@@ -245,12 +311,14 @@ function settleUgandaDailyIncome(
       return inv;
     }
 
-    return {
+    const updatedInv: InvestorProfile = {
       ...inv,
       cashBalance: Math.round((inv.cashBalance + addCash) * 100) / 100,
       todayEarnings: Math.round((baseToday + addToday) * 100) / 100,
       lastEarningsUgandaDate: todayUgandaKey,
     };
+    changedInvestors.push(updatedInv);
+    return updatedInv;
   });
 
   newTransactions.sort(
@@ -258,10 +326,15 @@ function settleUgandaDailyIncome(
   );
 
   return {
-    ...prev,
-    investors: updatedInvestors,
-    holdings: updatedHoldings,
-    transactions: [...newTransactions, ...prev.transactions],
+    nextState: {
+      ...prev,
+      investors: updatedInvestors,
+      holdings: updatedHoldings,
+      transactions: [...newTransactions, ...prev.transactions],
+    },
+    changedInvestors,
+    changedHoldings,
+    createdTransactions: newTransactions,
   };
 }
 
@@ -271,9 +344,13 @@ function applyUplineReferralCommissions(
   investmentAmount: number,
   planLabel: string,
   now: string
-): { updatedInvestors: InvestorProfile[]; bonusTransactions: LedgerTransaction[] } {
+): {
+  updatedInvestors: InvestorProfile[];
+  creditedUplines: InvestorProfile[];
+  bonusTransactions: LedgerTransaction[];
+} {
   const actor = investors.find((i) => i.id === investorId);
-  if (!actor) return { updatedInvestors: investors, bonusTransactions: [] };
+  if (!actor) return { updatedInvestors: investors, creditedUplines: [], bonusTransactions: [] };
 
   const credits = new Map<string, number>();
   const bonusTransactions: LedgerTransaction[] = [];
@@ -293,10 +370,13 @@ function applyUplineReferralCommissions(
     if (commission > 0) {
       credits.set(upline.id, (credits.get(upline.id) ?? 0) + commission);
       bonusTransactions.push({
-        id: `tx-comm-${Date.now()}-t${tierIdx + 1}-${upline.id}`,
+        id: `tx-comm-${makeUniqueSuffix()}-t${tierIdx + 1}-${upline.id}`,
         ownerId: upline.id,
         type: 'referral_bonus',
-        title: `Tier ${tierIdx + 1} (${Math.round(rate * 100)}%) Commission · ${actor.name} (${planLabel})`,
+        title: `Tier ${tierIdx + 1} (${Math.round(rate * 100)}%) Commission · ${actor.name} (${planLabel})`.slice(
+          0,
+          200
+        ),
         amount: commission,
         signedDelta: commission,
         referenceCode: `TIER${tierIdx + 1}`,
@@ -306,12 +386,16 @@ function applyUplineReferralCommissions(
     currentCode = upline.referralCode?.toUpperCase();
   }
 
+  const creditedUplines: InvestorProfile[] = [];
   const updatedInvestors = investors.map((inv) => {
     const add = credits.get(inv.id);
-    return add ? { ...inv, cashBalance: Math.round((inv.cashBalance + add) * 100) / 100 } : inv;
+    if (!add) return inv;
+    const nextInv = { ...inv, cashBalance: Math.round((inv.cashBalance + add) * 100) / 100 };
+    creditedUplines.push(nextInv);
+    return nextInv;
   });
 
-  return { updatedInvestors, bonusTransactions };
+  return { updatedInvestors, creditedUplines, bonusTransactions };
 }
 
 function normalizePhoneDigits(phone: string): string {
@@ -334,8 +418,9 @@ const LEGACY_STORAGE_KEYS = [
   'bfg_platform_state_v5',
   'bfg_platform_state_v6',
   'bfg_platform_state_v7',
+  'bfg_platform_state_v8',
 ];
-const STORAGE_KEY = 'bfg_platform_state_v8';
+const SESSION_STORAGE_KEY = 'bfg_session_v9';
 const ADMIN_ID = 'inv-akera';
 const ADMIN_EMAIL = 'akerarogerswezroji@gmail.com';
 
@@ -345,7 +430,7 @@ const createAdminProfile = (): InvestorProfile => ({
   username: 'akera_rogers',
   phoneNumber: '0763369392',
   email: ADMIN_EMAIL,
-  myReferralCode: 'BELL-AKERA',
+  myReferralCode: DEFAULT_PLATFORM_REFERRAL_CODE,
   location: 'Admin · Uganda',
   role: 'admin',
   cashBalance: 0,
@@ -365,14 +450,6 @@ const GUEST_VISITOR_PROFILE: InvestorProfile = {
   createdAt: '',
 };
 
-const createInitialState = (existingAdmin?: InvestorProfile): PlatformPersistedState => ({
-  activeInvestorId: '',
-  adminAuthenticated: false,
-  investors: [existingAdmin ? { ...createAdminProfile(), password: existingAdmin.password } : createAdminProfile()],
-  holdings: [],
-  transactions: [],
-});
-
 function clearLegacyPlatformStorage() {
   try {
     for (const key of LEGACY_STORAGE_KEYS) {
@@ -383,75 +460,216 @@ function clearLegacyPlatformStorage() {
   }
 }
 
-function loadInitialState(): PlatformPersistedState {
+interface StoredSession {
+  activeInvestorId: string;
+  adminAuthenticated: boolean;
+}
+
+function loadStoredSession(): StoredSession {
+  clearLegacyPlatformStorage();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) {
-      // Fresh start reset (v8): remove all prior account storage keys and start blank.
-      clearLegacyPlatformStorage();
-      return createInitialState();
+      return { activeInvestorId: '', adminAuthenticated: false };
     }
-
-    const parsed = JSON.parse(raw) as PlatformPersistedState;
-    if (!parsed || !Array.isArray(parsed.investors) || parsed.investors.length === 0) {
-      return createInitialState();
-    }
-    const hasAdmin = parsed.investors.some((inv) => inv.id === ADMIN_ID || inv.role === 'admin');
-    const normalizedInvestors = hasAdmin
-      ? parsed.investors
-      : [createAdminProfile(), ...parsed.investors];
-
-    const validActiveId =
-      typeof parsed.activeInvestorId === 'string' &&
-      normalizedInvestors.some(
-        (inv) =>
-          inv.id === parsed.activeInvestorId &&
-          inv.role !== 'admin' &&
-          inv.id !== ADMIN_ID &&
-          !inv.isBanned
-      )
-        ? parsed.activeInvestorId
-        : '';
-
-    return settleUgandaDailyIncome({
-      activeInvestorId: validActiveId,
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    return {
+      activeInvestorId: typeof parsed.activeInvestorId === 'string' ? parsed.activeInvestorId : '',
       adminAuthenticated: Boolean(parsed.adminAuthenticated),
-      investors: normalizedInvestors,
-      holdings: Array.isArray(parsed.holdings) ? parsed.holdings : [],
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-    });
+    };
   } catch {
-    return createInitialState();
+    return { activeInvestorId: '', adminAuthenticated: false };
+  }
+}
+
+function saveStoredSession(session: StoredSession) {
+  try {
+    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors cleanly
   }
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 export function PlatformProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PlatformPersistedState>(loadInitialState);
+  const initialSession = useMemo(() => loadStoredSession(), []);
+
+  const [state, setState] = useState<PlatformPersistedState>(() => ({
+    activeInvestorId: initialSession.activeInvestorId,
+    adminAuthenticated: initialSession.adminAuthenticated,
+    investors: [createAdminProfile()],
+    holdings: [],
+    transactions: [],
+  }));
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const [investorsLoaded, setInvestorsLoaded] = useState(false);
+  const [holdingsLoaded, setHoldingsLoaded] = useState(false);
+  const [transactionsLoaded, setTransactionsLoaded] = useState(false);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
+  const [asyncError, setAsyncError] = useState<Error | null>(null);
+  const seededAdminRef = useRef(false);
+  const settlingRef = useRef(false);
 
-  useEffect(() => {
+  if (asyncError) {
+    throw asyncError;
+  }
+
+  const isCloudReady = investorsLoaded && holdingsLoaded && transactionsLoaded;
+
+  const captureAsyncError = (error: unknown, operationType: OperationType, path: string) => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors cleanly
+      handleFirestoreError(error, operationType, path);
+    } catch (wrapped) {
+      setAsyncError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
     }
-  }, [state]);
+  };
 
+  // Persist local browser session IDs separately from shared Firestore state
   useEffect(() => {
-    const runSettlement = () => {
-      setState((prev) => settleUgandaDailyIncome(prev));
+    saveStoredSession({
+      activeInvestorId: state.activeInvestorId,
+      adminAuthenticated: Boolean(state.adminAuthenticated),
+    });
+  }, [state.activeInvestorId, state.adminAuthenticated]);
+
+  // Real-time Firestore listeners for investors, holdings, and transactions
+  useEffect(() => {
+    const unsubInvestors = onSnapshot(
+      collection(db, 'investors'),
+      (snapshot) => {
+        const docs = snapshot.docs.map((d) => d.data() as InvestorProfile);
+        const hasAdmin = docs.some((inv) => inv.id === ADMIN_ID || inv.role === 'admin');
+        if (!hasAdmin && !seededAdminRef.current) {
+          seededAdminRef.current = true;
+          const baseAdmin = createAdminProfile();
+          setDoc(
+            doc(db, 'investors', ADMIN_ID),
+            sanitizeFirestoreDoc(baseAdmin, INVESTOR_OPT_STRING_KEYS)
+          ).catch((err) => captureAsyncError(err, OperationType.CREATE, `investors/${ADMIN_ID}`));
+        }
+        const normalizedInvestors = hasAdmin ? docs : [createAdminProfile(), ...docs];
+
+        setState((prev) => {
+          const validActiveId =
+            prev.activeInvestorId &&
+            normalizedInvestors.some(
+              (inv) =>
+                inv.id === prev.activeInvestorId &&
+                inv.role !== 'admin' &&
+                inv.id !== ADMIN_ID &&
+                !inv.isBanned
+            )
+              ? prev.activeInvestorId
+              : prev.activeInvestorId &&
+                !investorsLoaded &&
+                normalizedInvestors.length === 1
+              ? prev.activeInvestorId
+              : '';
+
+          return {
+            ...prev,
+            activeInvestorId: validActiveId,
+            investors: normalizedInvestors,
+          };
+        });
+        setInvestorsLoaded(true);
+      },
+      (error) => captureAsyncError(error, OperationType.LIST, 'investors')
+    );
+
+    const unsubHoldings = onSnapshot(
+      collection(db, 'holdings'),
+      (snapshot) => {
+        const docs = snapshot.docs.map((d) => d.data() as PortfolioHolding);
+        setState((prev) => ({
+          ...prev,
+          holdings: docs,
+        }));
+        setHoldingsLoaded(true);
+      },
+      (error) => captureAsyncError(error, OperationType.LIST, 'holdings')
+    );
+
+    const unsubTransactions = onSnapshot(
+      collection(db, 'transactions'),
+      (snapshot) => {
+        const docs = snapshot.docs.map((d) => d.data() as LedgerTransaction);
+        setState((prev) => ({
+          ...prev,
+          transactions: docs,
+        }));
+        setTransactionsLoaded(true);
+      },
+      (error) => captureAsyncError(error, OperationType.LIST, 'transactions')
+    );
+
+    return () => {
+      unsubInvestors();
+      unsubHoldings();
+      unsubTransactions();
     };
-    runSettlement();
-    const timer = window.setInterval(runSettlement, 15000);
-    const onFocus = () => runSettlement();
+  }, []);
+
+  // Automatic 00:00 Uganda Time (EAT) daily income settlement synced to Firestore
+  useEffect(() => {
+    if (!isCloudReady) return;
+
+    const runSettlement = async () => {
+      if (settlingRef.current) return;
+      const result = settleUgandaDailyIncome(stateRef.current);
+      if (
+        result.changedInvestors.length === 0 &&
+        result.changedHoldings.length === 0 &&
+        result.createdTransactions.length === 0
+      ) {
+        return;
+      }
+
+      settlingRef.current = true;
+      setState(result.nextState);
+      try {
+        const batch = writeBatch(db);
+        for (const inv of result.changedInvestors) {
+          batch.update(doc(db, 'investors', inv.id), {
+            cashBalance: inv.cashBalance,
+            todayEarnings: inv.todayEarnings,
+            lastEarningsUgandaDate: inv.lastEarningsUgandaDate ?? getUgandaDateKey(),
+          });
+        }
+        for (const h of result.changedHoldings) {
+          batch.update(doc(db, 'holdings', h.id), {
+            daysCredited: h.daysCredited ?? 0,
+            lastCreditedUgandaDate: h.lastCreditedUgandaDate ?? getUgandaDateKey(),
+            currentValue: h.currentValue,
+          });
+        }
+        for (const tx of result.createdTransactions) {
+          batch.set(
+            doc(db, 'transactions', tx.id),
+            sanitizeFirestoreDoc(tx, TX_OPT_STRING_KEYS)
+          );
+        }
+        await batch.commit();
+      } catch (error) {
+        captureAsyncError(error, OperationType.WRITE, 'daily_income_settlement');
+      } finally {
+        settlingRef.current = false;
+      }
+    };
+
+    void runSettlement();
+    const timer = window.setInterval(() => void runSettlement(), 15000);
+    const onFocus = () => void runSettlement();
     window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [isCloudReady, state.holdings.length, state.investors.length]);
 
   const matchedInvestor = useMemo(
     () =>
@@ -557,11 +775,20 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, activeInvestorId: '' }));
   };
 
+  const findInvestorByReferralCode = (code: string): InvestorProfile | undefined => {
+    const clean = code.trim().toUpperCase();
+    if (clean.length < 3) return undefined;
+    return stateRef.current.investors.find(
+      (inv) => inv.myReferralCode.toUpperCase() === clean
+    );
+  };
+
   const registerInvestor = (input: RegisterInvestorInput): ActionResult<InvestorProfile> => {
+    const current = stateRef.current;
     const username = input.username.trim();
     const phoneNumber = input.phoneNumber.trim();
     const email = input.email?.trim() ?? '';
-    const referralCode = input.referralCode?.trim().toUpperCase() ?? '';
+    const referralCode = input.referralCode.trim().toUpperCase();
     const password = input.password;
     const verifyPassword = input.verifyPassword;
 
@@ -572,7 +799,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (state.investors.some((inv) => inv.username.toLowerCase() === username.toLowerCase())) {
+    if (current.investors.some((inv) => inv.username.toLowerCase() === username.toLowerCase())) {
       return { ok: false, error: 'That username is already registered. Please choose another.' };
     }
 
@@ -583,7 +810,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const normalizedNewPhone = normalizePhoneDigits(phoneNumber);
     if (
-      state.investors.some(
+      current.investors.some(
         (inv) => normalizePhoneDigits(inv.phoneNumber) === normalizedNewPhone
       )
     ) {
@@ -597,10 +824,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'Please enter a valid email address or leave it blank.' };
     }
 
-    if (referralCode && !/^[A-Z0-9_-]{3,24}$/.test(referralCode)) {
+    if (!referralCode) {
       return {
         ok: false,
-        error: 'Referral code must be 3–24 alphanumeric characters or left blank.',
+        error: 'Referral code is compulsory. Enter an invitation referral code to register.',
+      };
+    }
+
+    if (!/^[A-Z0-9_-]{3,24}$/.test(referralCode)) {
+      return {
+        ok: false,
+        error: 'Referral code must be 3–24 uppercase letters, numbers, hyphens, or underscores.',
       };
     }
 
@@ -613,49 +847,46 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const now = new Date().toISOString();
-    const hasReferral = referralCode.length > 0;
     const openingBalance = 3000;
-    const newId = `inv-${Date.now()}`;
-    const myReferralCode = `BELL-${username.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)}`;
+    const newId = `inv-${makeUniqueSuffix()}`;
+    const cleanAlpha = username.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+    const codeSeed = cleanAlpha || Math.random().toString(36).slice(2, 6).toUpperCase();
+    const myReferralCode = `BELL-${codeSeed}`.slice(0, 24);
 
     const newInvestor: InvestorProfile = {
       id: newId,
       name: username,
       username,
       phoneNumber,
-      email: email || undefined,
-      referralCode: referralCode || undefined,
+      ...(email ? { email } : {}),
+      referralCode,
       myReferralCode,
       password,
       location: 'Registered Investor',
+      role: 'investor',
       cashBalance: openingBalance,
       todayEarnings: 0,
       createdAt: now,
     };
 
     const welcomeTx: LedgerTransaction = {
-      id: `tx-${Date.now()}`,
+      id: `tx-${makeUniqueSuffix()}`,
       ownerId: newId,
       type: 'deposit',
-      title: hasReferral
-        ? `Registration Bonus (Referred via ${referralCode})`
-        : 'Registration Bonus',
+      title: `Registration Bonus (Referred via ${referralCode})`,
       amount: openingBalance,
       signedDelta: openingBalance,
-      referenceCode: hasReferral ? referralCode : 'REG3000',
+      referenceCode: referralCode,
       createdAt: now,
     };
 
-    // Credit referrer if referralCode matches an existing investor's myReferralCode
-    const referrer = hasReferral
-      ? state.investors.find(
-          (inv) => inv.myReferralCode.toUpperCase() === referralCode
-        )
-      : undefined;
+    const referrer = current.investors.find(
+      (inv) => inv.myReferralCode.toUpperCase() === referralCode
+    );
 
     const referrerBonusTx: LedgerTransaction | null = referrer
       ? {
-          id: `tx-ref-${Date.now()}`,
+          id: `tx-ref-${makeUniqueSuffix()}`,
           ownerId: referrer.id,
           type: 'referral_bonus',
           title: `Team Referral Bonus (${username})`,
@@ -672,7 +903,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       investors: prev.investors
         .map((inv) =>
           referrer && inv.id === referrer.id
-            ? { ...inv, cashBalance: inv.cashBalance + 2500 }
+            ? { ...inv, cashBalance: Math.round((inv.cashBalance + 2500) * 100) / 100 }
             : inv
         )
         .concat(newInvestor),
@@ -681,13 +912,35 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         : [welcomeTx, ...prev.transactions],
     }));
 
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'investors', newId),
+      sanitizeFirestoreDoc(newInvestor, INVESTOR_OPT_STRING_KEYS)
+    );
+    batch.set(
+      doc(db, 'transactions', welcomeTx.id),
+      sanitizeFirestoreDoc(welcomeTx, TX_OPT_STRING_KEYS)
+    );
+    if (referrer && referrerBonusTx) {
+      batch.update(doc(db, 'investors', referrer.id), {
+        cashBalance: Math.round((referrer.cashBalance + 2500) * 100) / 100,
+      });
+      batch.set(
+        doc(db, 'transactions', referrerBonusTx.id),
+        sanitizeFirestoreDoc(referrerBonusTx, TX_OPT_STRING_KEYS)
+      );
+    }
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `investors/${newId}`));
+
     return { ok: true, data: newInvestor };
   };
 
   const findInvestorByPhone = (phoneNumber: string): InvestorProfile | undefined => {
     const cleanDigits = normalizePhoneDigits(phoneNumber);
     if (cleanDigits.length < 7) return undefined;
-    return state.investors.find(
+    return stateRef.current.investors.find(
       (inv) => normalizePhoneDigits(inv.phoneNumber) === cleanDigits
     );
   };
@@ -697,7 +950,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (cleanDigits.length < 7) {
       return { ok: false, error: 'Please enter your registered phone number.' };
     }
-    const match = state.investors.find(
+    const match = stateRef.current.investors.find(
       (inv) => normalizePhoneDigits(inv.phoneNumber) === cleanDigits
     );
     if (!match) {
@@ -770,10 +1023,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       activeInvestorId: match.id,
-      investors: prev.investors.map((inv) =>
-        inv.id === match.id ? updatedInvestor : inv
-      ),
+      investors: prev.investors.map((inv) => (inv.id === match.id ? updatedInvestor : inv)),
     }));
+
+    updateDoc(doc(db, 'investors', match.id), { password: newPassword }).catch((err) =>
+      captureAsyncError(err, OperationType.UPDATE, `investors/${match.id}`)
+    );
 
     return { ok: true, data: updatedInvestor };
   };
@@ -839,12 +1094,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const now = new Date().toISOString();
+    const boundAt = matchedInvestor.accountBoundAt ?? now;
     const updatedInvestor: InvestorProfile = {
       ...matchedInvestor,
       boundPhoneNumber: cleanPhone,
       boundName: cleanName,
       withdrawalPassword: input.withdrawalPassword,
-      accountBoundAt: matchedInvestor.accountBoundAt ?? now,
+      accountBoundAt: boundAt,
     };
 
     setState((prev) => ({
@@ -853,6 +1109,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         inv.id === matchedInvestor.id ? updatedInvestor : inv
       ),
     }));
+
+    updateDoc(doc(db, 'investors', matchedInvestor.id), {
+      boundPhoneNumber: cleanPhone,
+      boundName: cleanName,
+      withdrawalPassword: input.withdrawalPassword,
+      accountBoundAt: boundAt,
+    }).catch((err) =>
+      captureAsyncError(err, OperationType.UPDATE, `investors/${matchedInvestor.id}`)
+    );
 
     return { ok: true, data: updatedInvestor };
   };
@@ -890,7 +1155,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const duplicateTx = state.transactions.some(
+    const duplicateTx = stateRef.current.transactions.some(
       (t) =>
         t.type === 'deposit' &&
         t.status !== 'rejected' &&
@@ -905,27 +1170,30 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const cleanAmount = Math.round(amount * 100) / 100;
     const now = new Date().toISOString();
+    const newTx: LedgerTransaction = {
+      id: `tx-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
+      type: 'deposit',
+      title: `Deposit via ${methodLabel} · From ${cleanPhone}`.slice(0, 200),
+      amount: cleanAmount,
+      signedDelta: cleanAmount,
+      referenceCode: cleanTxId,
+      status: 'pending',
+      senderPhone: cleanPhone,
+      depositChannel: methodLabel,
+      transactionId: cleanTxId,
+      createdAt: now,
+    };
 
     setState((prev) => ({
       ...prev,
-      transactions: [
-        {
-          id: `tx-${Date.now()}`,
-          ownerId: prev.activeInvestorId,
-          type: 'deposit',
-          title: `Deposit via ${methodLabel} · From ${cleanPhone}`,
-          amount: cleanAmount,
-          signedDelta: cleanAmount,
-          referenceCode: cleanTxId,
-          status: 'pending',
-          senderPhone: cleanPhone,
-          depositChannel: methodLabel,
-          transactionId: cleanTxId,
-          createdAt: now,
-        },
-        ...prev.transactions,
-      ],
+      transactions: [newTx, ...prev.transactions],
     }));
+
+    setDoc(
+      doc(db, 'transactions', newTx.id),
+      sanitizeFirestoreDoc(newTx, TX_OPT_STRING_KEYS)
+    ).catch((err) => captureAsyncError(err, OperationType.CREATE, `transactions/${newTx.id}`));
 
     return { ok: true };
   };
@@ -941,14 +1209,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (matchedInvestor.isBanned) {
       return { ok: false, error: 'This account is banned and cannot submit withdrawals.' };
     }
-    if (activeInvestor.withdrawFrozen) {
+    if (matchedInvestor.withdrawFrozen) {
       return {
         ok: false,
         error: 'Withdrawals are currently frozen on this account by the Administrator.',
       };
     }
-    const hasActiveVip = state.holdings.some(
-      (h) => h.ownerId === activeInvestor.id && h.originType === 'vip_plan'
+    const hasActiveVip = stateRef.current.holdings.some(
+      (h) => h.ownerId === matchedInvestor.id && h.originType === 'vip_plan'
     );
     if (!hasActiveVip) {
       return {
@@ -989,7 +1257,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'Minimum withdrawal amount is UGX 5,000.' };
     }
     const cleanAmount = Math.round(amount * 100) / 100;
-    if (cleanAmount > activeInvestor.cashBalance) {
+    if (cleanAmount > matchedInvestor.cashBalance) {
       return { ok: false, error: 'Withdrawal exceeds your available account balance.' };
     }
 
@@ -998,31 +1266,36 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const cleanDest = destination.trim() || matchedInvestor.boundPhoneNumber;
     const now = new Date().toISOString();
     const refCode = `WDR-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nextBalance = Math.round((matchedInvestor.cashBalance - cleanAmount) * 100) / 100;
+
+    const newTx: LedgerTransaction = {
+      id: `tx-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
+      type: 'withdraw',
+      title: `Withdrawal to ${cleanDest} (${matchedInvestor.boundName})`.slice(0, 200),
+      amount: cleanAmount,
+      signedDelta: -cleanAmount,
+      referenceCode: refCode,
+      status: 'pending',
+      taxAmount,
+      netAmount,
+      createdAt: now,
+    };
 
     setState((prev) => ({
       ...prev,
       investors: prev.investors.map((inv) =>
-        inv.id === prev.activeInvestorId
-          ? { ...inv, cashBalance: Math.round((inv.cashBalance - cleanAmount) * 100) / 100 }
-          : inv
+        inv.id === matchedInvestor.id ? { ...inv, cashBalance: nextBalance } : inv
       ),
-      transactions: [
-        {
-          id: `tx-${Date.now()}`,
-          ownerId: prev.activeInvestorId,
-          type: 'withdraw',
-          title: `Withdrawal to ${cleanDest} (${matchedInvestor.boundName})`,
-          amount: cleanAmount,
-          signedDelta: -cleanAmount,
-          referenceCode: refCode,
-          status: 'pending',
-          taxAmount,
-          netAmount,
-          createdAt: now,
-        },
-        ...prev.transactions,
-      ],
+      transactions: [newTx, ...prev.transactions],
     }));
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', matchedInvestor.id), { cashBalance: nextBalance });
+    batch.set(doc(db, 'transactions', newTx.id), sanitizeFirestoreDoc(newTx, TX_OPT_STRING_KEYS));
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `transactions/${newTx.id}`));
 
     return {
       ok: true,
@@ -1044,11 +1317,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const plan = VIP_PLANS.find((p) => p.id === planId);
     if (!plan) return { ok: false, error: 'Selected VIP plan was not found.' };
 
-    if (plan.price > activeInvestor.cashBalance) {
+    if (plan.price > matchedInvestor.cashBalance) {
       return {
         ok: false,
         error: `Insufficient balance for ${plan.tierLabel}. Deposit at least ${
-          'UGX ' + Math.round(plan.price - activeInvestor.cashBalance).toLocaleString('en-US')
+          'UGX ' + Math.round(plan.price - matchedInvestor.cashBalance).toLocaleString('en-US')
         } more.`,
       };
     }
@@ -1056,8 +1329,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const now = new Date().toISOString();
     const todayUgandaKey = getUgandaDateKey();
     const newHolding: PortfolioHolding = {
-      id: `hold-${Date.now()}`,
-      ownerId: activeInvestor.id,
+      id: `hold-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
       fundId: plan.id,
       fundName: `${plan.tierLabel} · ${plan.name}`,
       ticker: plan.tierLabel.replace(/\s+/g, ''),
@@ -1073,47 +1346,73 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       acquiredAt: now,
     };
 
-    setState((prev) => {
-      const deducted = prev.investors.map((inv) =>
-        inv.id === prev.activeInvestorId
-          ? {
-              ...inv,
-              cashBalance: Math.round((inv.cashBalance - plan.price) * 100) / 100,
-              todayEarnings:
-                inv.lastEarningsUgandaDate === todayUgandaKey ? inv.todayEarnings : 0,
-              lastEarningsUgandaDate: todayUgandaKey,
-            }
-          : inv
-      );
-      const { updatedInvestors, bonusTransactions } = applyUplineReferralCommissions(
-        deducted,
-        prev.activeInvestorId,
-        plan.price,
-        plan.tierLabel,
-        now
-      );
+    const nextBalance = Math.round((matchedInvestor.cashBalance - plan.price) * 100) / 100;
+    const nextTodayEarnings =
+      matchedInvestor.lastEarningsUgandaDate === todayUgandaKey ? matchedInvestor.todayEarnings : 0;
 
-      return {
-        ...prev,
-        investors: updatedInvestors,
-        holdings: [newHolding, ...prev.holdings],
-        transactions: [
-          {
-            id: `tx-${Date.now()}`,
-            ownerId: prev.activeInvestorId,
-            type: 'invest',
-            title: `Activated ${plan.tierLabel} · ${plan.name}`,
-            fundName: plan.name,
-            amount: plan.price,
-            signedDelta: -plan.price,
-            referenceCode: plan.tierLabel.replace(/\s+/g, ''),
-            createdAt: now,
-          },
-          ...bonusTransactions,
-          ...prev.transactions,
-        ],
-      };
+    const deducted = stateRef.current.investors.map((inv) =>
+      inv.id === matchedInvestor.id
+        ? {
+            ...inv,
+            cashBalance: nextBalance,
+            todayEarnings: nextTodayEarnings,
+            lastEarningsUgandaDate: todayUgandaKey,
+          }
+        : inv
+    );
+
+    const { updatedInvestors, creditedUplines, bonusTransactions } = applyUplineReferralCommissions(
+      deducted,
+      matchedInvestor.id,
+      plan.price,
+      plan.tierLabel,
+      now
+    );
+
+    const investTx: LedgerTransaction = {
+      id: `tx-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
+      type: 'invest',
+      title: `Activated ${plan.tierLabel} · ${plan.name}`.slice(0, 200),
+      fundName: plan.name,
+      amount: plan.price,
+      signedDelta: -plan.price,
+      referenceCode: plan.tierLabel.replace(/\s+/g, ''),
+      createdAt: now,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      investors: updatedInvestors,
+      holdings: [newHolding, ...prev.holdings],
+      transactions: [investTx, ...bonusTransactions, ...prev.transactions],
+    }));
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', matchedInvestor.id), {
+      cashBalance: nextBalance,
+      todayEarnings: nextTodayEarnings,
+      lastEarningsUgandaDate: todayUgandaKey,
     });
+    for (const upline of creditedUplines) {
+      batch.update(doc(db, 'investors', upline.id), {
+        cashBalance: upline.cashBalance,
+      });
+    }
+    batch.set(
+      doc(db, 'holdings', newHolding.id),
+      sanitizeFirestoreDoc(newHolding, HOLDING_OPT_STRING_KEYS)
+    );
+    batch.set(
+      doc(db, 'transactions', investTx.id),
+      sanitizeFirestoreDoc(investTx, TX_OPT_STRING_KEYS)
+    );
+    for (const btx of bonusTransactions) {
+      batch.set(doc(db, 'transactions', btx.id), sanitizeFirestoreDoc(btx, TX_OPT_STRING_KEYS));
+    }
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `holdings/${newHolding.id}`));
 
     return { ok: true, data: newHolding };
   };
@@ -1136,7 +1435,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const cleanAmount = Math.round(amount * 100) / 100;
-    if (cleanAmount > activeInvestor.cashBalance) {
+    if (cleanAmount > matchedInvestor.cashBalance) {
       return {
         ok: false,
         error: 'Insufficient available balance. Use Deposit on My page first.',
@@ -1145,8 +1444,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const now = new Date().toISOString();
     const newHolding: PortfolioHolding = {
-      id: `hold-${Date.now()}`,
-      ownerId: activeInvestor.id,
+      id: `hold-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
       fundId: fund.id,
       fundName: fund.name,
       ticker: fund.ticker,
@@ -1158,41 +1457,57 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       acquiredAt: now,
     };
 
-    setState((prev) => {
-      const deducted = prev.investors.map((inv) =>
-        inv.id === prev.activeInvestorId
-          ? { ...inv, cashBalance: Math.round((inv.cashBalance - cleanAmount) * 100) / 100 }
-          : inv
-      );
-      const { updatedInvestors, bonusTransactions } = applyUplineReferralCommissions(
-        deducted,
-        prev.activeInvestorId,
-        cleanAmount,
-        fund.ticker,
-        now
-      );
+    const nextBalance = Math.round((matchedInvestor.cashBalance - cleanAmount) * 100) / 100;
+    const deducted = stateRef.current.investors.map((inv) =>
+      inv.id === matchedInvestor.id ? { ...inv, cashBalance: nextBalance } : inv
+    );
 
-      return {
-        ...prev,
-        investors: updatedInvestors,
-        holdings: [newHolding, ...prev.holdings],
-        transactions: [
-          {
-            id: `tx-${Date.now()}`,
-            ownerId: prev.activeInvestorId,
-            type: 'invest',
-            title: 'Direct Fund Allocation',
-            fundName: fund.name,
-            amount: cleanAmount,
-            signedDelta: -cleanAmount,
-            referenceCode: fund.ticker,
-            createdAt: now,
-          },
-          ...bonusTransactions,
-          ...prev.transactions,
-        ],
-      };
-    });
+    const { updatedInvestors, creditedUplines, bonusTransactions } = applyUplineReferralCommissions(
+      deducted,
+      matchedInvestor.id,
+      cleanAmount,
+      fund.ticker,
+      now
+    );
+
+    const investTx: LedgerTransaction = {
+      id: `tx-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
+      type: 'invest',
+      title: 'Direct Fund Allocation',
+      fundName: fund.name,
+      amount: cleanAmount,
+      signedDelta: -cleanAmount,
+      referenceCode: fund.ticker,
+      createdAt: now,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      investors: updatedInvestors,
+      holdings: [newHolding, ...prev.holdings],
+      transactions: [investTx, ...bonusTransactions, ...prev.transactions],
+    }));
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', matchedInvestor.id), { cashBalance: nextBalance });
+    for (const upline of creditedUplines) {
+      batch.update(doc(db, 'investors', upline.id), { cashBalance: upline.cashBalance });
+    }
+    batch.set(
+      doc(db, 'holdings', newHolding.id),
+      sanitizeFirestoreDoc(newHolding, HOLDING_OPT_STRING_KEYS)
+    );
+    batch.set(
+      doc(db, 'transactions', investTx.id),
+      sanitizeFirestoreDoc(investTx, TX_OPT_STRING_KEYS)
+    );
+    for (const btx of bonusTransactions) {
+      batch.set(doc(db, 'transactions', btx.id), sanitizeFirestoreDoc(btx, TX_OPT_STRING_KEYS));
+    }
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `holdings/${newHolding.id}`));
 
     return { ok: true, data: newHolding };
   };
@@ -1216,38 +1531,58 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const now = new Date().toISOString();
+    const nextBalance =
+      Math.round((matchedInvestor.cashBalance + DAILY_CHECK_IN_REWARD) * 100) / 100;
+    const nextTodayEarnings =
+      Math.round(
+        ((matchedInvestor.lastEarningsUgandaDate === currentDayKey
+          ? matchedInvestor.todayEarnings
+          : 0) +
+          DAILY_CHECK_IN_REWARD) *
+          100
+      ) / 100;
+
+    const checkInTx: LedgerTransaction = {
+      id: `tx-checkin-${makeUniqueSuffix()}`,
+      ownerId: matchedInvestor.id,
+      type: 'check_in',
+      title: 'Daily Check-In Bonus',
+      amount: DAILY_CHECK_IN_REWARD,
+      signedDelta: DAILY_CHECK_IN_REWARD,
+      referenceCode: currentDayKey,
+      createdAt: now,
+    };
+
     setState((prev) => ({
       ...prev,
       investors: prev.investors.map((inv) =>
-        inv.id === prev.activeInvestorId
+        inv.id === matchedInvestor.id
           ? {
               ...inv,
-              cashBalance: Math.round((inv.cashBalance + DAILY_CHECK_IN_REWARD) * 100) / 100,
-              todayEarnings:
-                Math.round(
-                  ((inv.lastEarningsUgandaDate === currentDayKey ? inv.todayEarnings : 0) +
-                    DAILY_CHECK_IN_REWARD) *
-                    100
-                ) / 100,
+              cashBalance: nextBalance,
+              todayEarnings: nextTodayEarnings,
               lastEarningsUgandaDate: currentDayKey,
               lastCheckInDate: currentDayKey,
             }
           : inv
       ),
-      transactions: [
-        {
-          id: `tx-checkin-${Date.now()}`,
-          ownerId: prev.activeInvestorId,
-          type: 'check_in',
-          title: 'Daily Check-In Bonus',
-          amount: DAILY_CHECK_IN_REWARD,
-          signedDelta: DAILY_CHECK_IN_REWARD,
-          referenceCode: currentDayKey,
-          createdAt: now,
-        },
-        ...prev.transactions,
-      ],
+      transactions: [checkInTx, ...prev.transactions],
     }));
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', matchedInvestor.id), {
+      cashBalance: nextBalance,
+      todayEarnings: nextTodayEarnings,
+      lastEarningsUgandaDate: currentDayKey,
+      lastCheckInDate: currentDayKey,
+    });
+    batch.set(
+      doc(db, 'transactions', checkInTx.id),
+      sanitizeFirestoreDoc(checkInTx, TX_OPT_STRING_KEYS)
+    );
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `transactions/${checkInTx.id}`));
 
     return { ok: true, data: DAILY_CHECK_IN_REWARD };
   };
@@ -1264,10 +1599,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     password: string,
     verifyPassword: string
   ): ActionResult<InvestorProfile> => {
-    if (!adminProfile) {
-      return { ok: false, error: 'Admin profile is unavailable.' };
-    }
-    if (adminProfile.password) {
+    const currentAdmin =
+      stateRef.current.investors.find((inv) => inv.role === 'admin' || inv.id === ADMIN_ID) ??
+      createAdminProfile();
+
+    if (currentAdmin.password) {
       return { ok: false, error: 'Admin password is already set. Please sign in.' };
     }
     if (adminEmail.trim().toLowerCase() !== ADMIN_EMAIL) {
@@ -1284,17 +1620,26 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const updatedAdmin: InvestorProfile = {
-      ...adminProfile,
+      ...currentAdmin,
       password,
     };
 
-    setState((prev) => ({
-      ...prev,
-      adminAuthenticated: true,
-      investors: prev.investors.map((inv) =>
-        inv.id === updatedAdmin.id ? updatedAdmin : inv
-      ),
-    }));
+    setState((prev) => {
+      const exists = prev.investors.some((inv) => inv.id === updatedAdmin.id);
+      return {
+        ...prev,
+        adminAuthenticated: true,
+        investors: exists
+          ? prev.investors.map((inv) => (inv.id === updatedAdmin.id ? updatedAdmin : inv))
+          : [updatedAdmin, ...prev.investors],
+      };
+    });
+
+    setDoc(
+      doc(db, 'investors', ADMIN_ID),
+      sanitizeFirestoreDoc(updatedAdmin, INVESTOR_OPT_STRING_KEYS),
+      { merge: true }
+    ).catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`));
 
     return { ok: true, data: updatedAdmin };
   };
@@ -1347,10 +1692,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       adminAuthenticated: true,
-      investors: prev.investors.map((inv) =>
-        inv.id === updatedAdmin.id ? updatedAdmin : inv
-      ),
+      investors: prev.investors.map((inv) => (inv.id === updatedAdmin.id ? updatedAdmin : inv)),
     }));
+
+    updateDoc(doc(db, 'investors', ADMIN_ID), { password: newPassword }).catch((err) =>
+      captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`)
+    );
 
     return { ok: true, data: updatedAdmin };
   };
@@ -1363,7 +1710,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const target = state.investors.find((inv) => inv.id === input.investorId);
+    const target = stateRef.current.investors.find((inv) => inv.id === input.investorId);
     if (!target) {
       return { ok: false, error: 'Selected investor account was not found.' };
     }
@@ -1374,7 +1721,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const rawBonus = input.bonusAmount ?? 0;
-    const cleanBonus = Number.isFinite(rawBonus) && rawBonus > 0 ? Math.round(rawBonus * 100) / 100 : 0;
+    const cleanBonus =
+      Number.isFinite(rawBonus) && rawBonus > 0 ? Math.round(rawBonus * 100) / 100 : 0;
 
     if (!plan && cleanBonus <= 0) {
       return {
@@ -1391,7 +1739,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     if (plan) {
       newHoldings.push({
-        id: `hold-admin-${Date.now()}`,
+        id: `hold-admin-${makeUniqueSuffix()}`,
         ownerId: target.id,
         fundId: plan.id,
         fundName: `${plan.tierLabel} · ${plan.name}`,
@@ -1410,12 +1758,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       });
 
       newTxs.push({
-        id: `tx-admin-prod-${Date.now()}`,
+        id: `tx-admin-prod-${makeUniqueSuffix()}`,
         ownerId: target.id,
         type: 'admin_bonus',
-        title: cleanNote
+        title: (cleanNote
           ? `Free ${plan.tierLabel} · ${cleanNote}`
-          : `Free Product Grant (${plan.tierLabel} · ${plan.name})`,
+          : `Free Product Grant (${plan.tierLabel} · ${plan.name})`
+        ).slice(0, 200),
         fundName: plan.name,
         amount: plan.price,
         signedDelta: 0,
@@ -1426,10 +1775,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     if (cleanBonus > 0) {
       newTxs.push({
-        id: `tx-admin-bonus-${Date.now() + 1}`,
+        id: `tx-admin-bonus-${makeUniqueSuffix()}`,
         ownerId: target.id,
         type: 'admin_bonus',
-        title: cleanNote ? `Admin Bonus · ${cleanNote}` : 'Admin Bonus Credit',
+        title: (cleanNote ? `Admin Bonus · ${cleanNote}` : 'Admin Bonus Credit').slice(0, 200),
         amount: cleanBonus,
         signedDelta: cleanBonus,
         referenceCode: `BON-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -1437,15 +1786,18 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
+    const nextBalance = Math.round((target.cashBalance + cleanBonus) * 100) / 100;
+    const nextToday =
+      target.lastEarningsUgandaDate === todayUgandaKey ? target.todayEarnings : 0;
+
     setState((prev) => ({
       ...prev,
       investors: prev.investors.map((inv) =>
         inv.id === target.id
           ? {
               ...inv,
-              cashBalance: Math.round((inv.cashBalance + cleanBonus) * 100) / 100,
-              todayEarnings:
-                inv.lastEarningsUgandaDate === todayUgandaKey ? inv.todayEarnings : 0,
+              cashBalance: nextBalance,
+              todayEarnings: nextToday,
               lastEarningsUgandaDate: todayUgandaKey,
             }
           : inv
@@ -1454,6 +1806,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       transactions: [...newTxs, ...prev.transactions],
     }));
 
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', target.id), {
+      cashBalance: nextBalance,
+      todayEarnings: nextToday,
+      lastEarningsUgandaDate: todayUgandaKey,
+    });
+    for (const h of newHoldings) {
+      batch.set(doc(db, 'holdings', h.id), sanitizeFirestoreDoc(h, HOLDING_OPT_STRING_KEYS));
+    }
+    for (const tx of newTxs) {
+      batch.set(doc(db, 'transactions', tx.id), sanitizeFirestoreDoc(tx, TX_OPT_STRING_KEYS));
+    }
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `investors/${target.id}`));
+
     return { ok: true };
   };
 
@@ -1461,7 +1829,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const target = state.investors.find((inv) => inv.id === input.investorId);
+    const target = stateRef.current.investors.find((inv) => inv.id === input.investorId);
     if (!target) {
       return { ok: false, error: 'Selected investor account was not found.' };
     }
@@ -1485,8 +1853,21 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const signedDelta = input.mode === 'credit' ? cleanAmount : -cleanAmount;
     const nextValue = Math.round((currentValue + signedDelta) * 100) / 100;
     const fieldLabel = input.field === 'cashBalance' ? 'Account Balance' : "Today's Earnings";
-    const reasonText = input.reason?.trim() || `${input.mode === 'credit' ? 'Credit' : 'Debit'} ${fieldLabel}`;
+    const reasonText =
+      input.reason?.trim() || `${input.mode === 'credit' ? 'Credit' : 'Debit'} ${fieldLabel}`;
     const now = new Date().toISOString();
+    const todayKey = getUgandaDateKey();
+
+    const adjTx: LedgerTransaction = {
+      id: `tx-adj-${makeUniqueSuffix()}`,
+      ownerId: target.id,
+      type: 'admin_adjustment',
+      title: `Admin Adjustment (${fieldLabel}): ${reasonText}`.slice(0, 200),
+      amount: cleanAmount,
+      signedDelta,
+      referenceCode: `ADJ-${Math.floor(1000 + Math.random() * 9000)}`,
+      createdAt: now,
+    };
 
     setState((prev) => ({
       ...prev,
@@ -1495,26 +1876,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           ? {
               ...inv,
               [input.field]: nextValue,
-              ...(input.field === 'todayEarnings'
-                ? { lastEarningsUgandaDate: getUgandaDateKey() }
-                : {}),
+              ...(input.field === 'todayEarnings' ? { lastEarningsUgandaDate: todayKey } : {}),
             }
           : inv
       ),
-      transactions: [
-        {
-          id: `tx-adj-${Date.now()}`,
-          ownerId: target.id,
-          type: 'admin_adjustment',
-          title: `Admin Adjustment (${fieldLabel}): ${reasonText}`,
-          amount: cleanAmount,
-          signedDelta,
-          referenceCode: `ADJ-${Math.floor(1000 + Math.random() * 9000)}`,
-          createdAt: now,
-        },
-        ...prev.transactions,
-      ],
+      transactions: [adjTx, ...prev.transactions],
     }));
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'investors', target.id), {
+      [input.field]: nextValue,
+      ...(input.field === 'todayEarnings' ? { lastEarningsUgandaDate: todayKey } : {}),
+    });
+    batch.set(doc(db, 'transactions', adjTx.id), sanitizeFirestoreDoc(adjTx, TX_OPT_STRING_KEYS));
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.WRITE, `investors/${target.id}`));
 
     return { ok: true };
   };
@@ -1523,7 +1900,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const targetTx = state.transactions.find((t) => t.id === txId);
+    const targetTx = stateRef.current.transactions.find((t) => t.id === txId);
     if (!targetTx) {
       return { ok: false, error: 'Transaction record was not found.' };
     }
@@ -1535,24 +1912,33 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const now = new Date().toISOString();
+    const owner = stateRef.current.investors.find((inv) => inv.id === targetTx.ownerId);
+    const nextBalance =
+      targetTx.type === 'deposit' && owner
+        ? Math.round((owner.cashBalance + targetTx.amount) * 100) / 100
+        : undefined;
 
     setState((prev) => ({
       ...prev,
       investors:
-        targetTx.type === 'deposit'
+        targetTx.type === 'deposit' && nextBalance !== undefined
           ? prev.investors.map((inv) =>
-              inv.id === targetTx.ownerId
-                ? {
-                    ...inv,
-                    cashBalance: Math.round((inv.cashBalance + targetTx.amount) * 100) / 100,
-                  }
-                : inv
+              inv.id === targetTx.ownerId ? { ...inv, cashBalance: nextBalance } : inv
             )
           : prev.investors,
       transactions: prev.transactions.map((t) =>
         t.id === txId ? { ...t, status: 'approved', reviewedAt: now } : t
       ),
     }));
+
+    const batch = writeBatch(db);
+    if (targetTx.type === 'deposit' && owner && nextBalance !== undefined) {
+      batch.update(doc(db, 'investors', owner.id), { cashBalance: nextBalance });
+    }
+    batch.update(doc(db, 'transactions', txId), { status: 'approved', reviewedAt: now });
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.UPDATE, `transactions/${txId}`));
 
     return { ok: true };
   };
@@ -1561,7 +1947,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const targetTx = state.transactions.find((t) => t.id === txId);
+    const targetTx = stateRef.current.transactions.find((t) => t.id === txId);
     if (!targetTx) {
       return { ok: false, error: 'Transaction record was not found.' };
     }
@@ -1573,24 +1959,33 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const now = new Date().toISOString();
+    const owner = stateRef.current.investors.find((inv) => inv.id === targetTx.ownerId);
+    const nextBalance =
+      targetTx.type === 'withdraw' && owner
+        ? Math.round((owner.cashBalance + targetTx.amount) * 100) / 100
+        : undefined;
 
     setState((prev) => ({
       ...prev,
       investors:
-        targetTx.type === 'withdraw'
+        targetTx.type === 'withdraw' && nextBalance !== undefined
           ? prev.investors.map((inv) =>
-              inv.id === targetTx.ownerId
-                ? {
-                    ...inv,
-                    cashBalance: Math.round((inv.cashBalance + targetTx.amount) * 100) / 100,
-                  }
-                : inv
+              inv.id === targetTx.ownerId ? { ...inv, cashBalance: nextBalance } : inv
             )
           : prev.investors,
       transactions: prev.transactions.map((t) =>
         t.id === txId ? { ...t, status: 'rejected', reviewedAt: now } : t
       ),
     }));
+
+    const batch = writeBatch(db);
+    if (targetTx.type === 'withdraw' && owner && nextBalance !== undefined) {
+      batch.update(doc(db, 'investors', owner.id), { cashBalance: nextBalance });
+    }
+    batch.update(doc(db, 'transactions', txId), { status: 'rejected', reviewedAt: now });
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.UPDATE, `transactions/${txId}`));
 
     return { ok: true };
   };
@@ -1599,7 +1994,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const target = state.investors.find((inv) => inv.id === investorId);
+    const target = stateRef.current.investors.find((inv) => inv.id === investorId);
     if (!target || target.role === 'admin') {
       return { ok: false, error: 'Selected investor account cannot be banned.' };
     }
@@ -1620,6 +2015,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
 
+    updateDoc(doc(db, 'investors', investorId), {
+      isBanned: nextBanned,
+      bannedAt: nextBanned ? now : deleteField(),
+    }).catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${investorId}`));
+
     return { ok: true, data: nextBanned };
   };
 
@@ -1627,7 +2027,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const target = state.investors.find((inv) => inv.id === investorId);
+    const target = stateRef.current.investors.find((inv) => inv.id === investorId);
     if (!target || target.role === 'admin') {
       return { ok: false, error: 'Selected investor account was not found.' };
     }
@@ -1648,6 +2048,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
 
+    updateDoc(doc(db, 'investors', investorId), {
+      withdrawFrozen: nextFrozen,
+      withdrawFrozenAt: nextFrozen ? now : deleteField(),
+    }).catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${investorId}`));
+
     return { ok: true, data: nextFrozen };
   };
 
@@ -1655,10 +2060,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
-    const target = state.investors.find((inv) => inv.id === investorId);
+    const target = stateRef.current.investors.find((inv) => inv.id === investorId);
     if (!target || target.role === 'admin') {
       return { ok: false, error: 'Selected investor account cannot be deleted.' };
     }
+
+    const holdingsToDelete = stateRef.current.holdings.filter((h) => h.ownerId === investorId);
+    const txsToDelete = stateRef.current.transactions.filter((t) => t.ownerId === investorId);
 
     setState((prev) => ({
       ...prev,
@@ -1667,39 +2075,92 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       transactions: prev.transactions.filter((t) => t.ownerId !== investorId),
     }));
 
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'investors', investorId));
+    for (const h of holdingsToDelete) {
+      batch.delete(doc(db, 'holdings', h.id));
+    }
+    for (const tx of txsToDelete) {
+      batch.delete(doc(db, 'transactions', tx.id));
+    }
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.DELETE, `investors/${investorId}`));
+
     return { ok: true };
   };
 
-  const adminDeleteAllAccounts = (
+  const commitChunkedDeletes = async (refs: ReturnType<typeof doc>[]) => {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const ref of refs.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  };
+
+  const adminDeleteAllAccounts = async (
     options?: { resetAdminPassword?: boolean }
-  ): ActionResult => {
+  ): Promise<ActionResult> => {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const resetAdminPassword = Boolean(options?.resetAdminPassword);
     clearLegacyPlatformStorage();
-    const freshState: PlatformPersistedState = {
-      ...createInitialState(resetAdminPassword ? undefined : adminProfile),
-      adminAuthenticated: !resetAdminPassword,
-    };
+
+    const current = stateRef.current;
+    const refsToDelete = [
+      ...current.investors
+        .filter((inv) => inv.id !== ADMIN_ID && inv.role !== 'admin')
+        .map((inv) => doc(db, 'investors', inv.id)),
+      ...current.holdings.map((h) => doc(db, 'holdings', h.id)),
+      ...current.transactions.map((t) => doc(db, 'transactions', t.id)),
+    ];
+
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(freshState));
-    } catch {
-      // Ignore storage quota errors cleanly
+      await commitChunkedDeletes(refsToDelete);
+      if (resetAdminPassword) {
+        await updateDoc(doc(db, 'investors', ADMIN_ID), {
+          password: deleteField(),
+          cashBalance: 0,
+          todayEarnings: 0,
+        });
+      } else {
+        await updateDoc(doc(db, 'investors', ADMIN_ID), {
+          cashBalance: 0,
+          todayEarnings: 0,
+        });
+      }
+    } catch (error) {
+      captureAsyncError(error, OperationType.DELETE, 'investors');
+      return { ok: false, error: 'Failed to delete all accounts from cloud storage.' };
     }
-    setState(freshState);
+
+    const nextAdmin = {
+      ...createAdminProfile(),
+      ...(resetAdminPassword || !adminProfile?.password ? {} : { password: adminProfile.password }),
+    };
+
+    saveStoredSession({
+      activeInvestorId: '',
+      adminAuthenticated: !resetAdminPassword,
+    });
+
+    setState({
+      activeInvestorId: '',
+      adminAuthenticated: !resetAdminPassword,
+      investors: [nextAdmin],
+      holdings: [],
+      transactions: [],
+    });
+
     return { ok: true };
   };
 
-  const resetDemoPlatform = () => {
-    clearLegacyPlatformStorage();
-    const fresh = createInitialState();
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    } catch {
-      // Ignore storage quota errors cleanly
-    }
-    setState(fresh);
+  const resetDemoPlatform = async () => {
+    await adminDeleteAllAccounts({ resetAdminPassword: true });
   };
 
   return (
@@ -1712,6 +2173,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         transactions: state.transactions,
         activeInvestor,
         isAuthenticated,
+        isCloudReady,
         activeHoldings,
         tier1Members,
         tier2Members,
@@ -1735,6 +2197,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         signInInvestor,
         signOutInvestor,
         findInvestorByPhone,
+        findInvestorByReferralCode,
         resetPasswordByPhone,
         bindWithdrawalAccount,
         performDailyCheckIn,
