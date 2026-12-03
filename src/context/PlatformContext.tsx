@@ -18,6 +18,7 @@ import {
 
 interface PlatformPersistedState {
   activeInvestorId: string;
+  adminAuthenticated?: boolean;
   investors: InvestorProfile[];
   holdings: PortfolioHolding[];
   transactions: LedgerTransaction[];
@@ -132,6 +133,7 @@ interface PlatformContextValue {
   adminToggleBanInvestor: (investorId: string) => ActionResult<boolean>;
   adminToggleFreezeWithdraw: (investorId: string) => ActionResult<boolean>;
   adminDeleteInvestor: (investorId: string) => ActionResult;
+  adminDeleteAllAccounts: (options?: { resetAdminPassword?: boolean }) => ActionResult;
   resetDemoPlatform: () => void;
 }
 
@@ -323,8 +325,17 @@ function normalizePhoneDigits(phone: string): string {
   return digits;
 }
 
-const PREVIOUS_STORAGE_KEY = 'bfg_platform_state_v6';
-const STORAGE_KEY = 'bfg_platform_state_v7';
+const LEGACY_STORAGE_KEYS = [
+  'bfg_platform_state',
+  'bfg_platform_state_v1',
+  'bfg_platform_state_v2',
+  'bfg_platform_state_v3',
+  'bfg_platform_state_v4',
+  'bfg_platform_state_v5',
+  'bfg_platform_state_v6',
+  'bfg_platform_state_v7',
+];
+const STORAGE_KEY = 'bfg_platform_state_v8';
 const ADMIN_ID = 'inv-akera';
 const ADMIN_EMAIL = 'akerarogerswezroji@gmail.com';
 
@@ -356,29 +367,28 @@ const GUEST_VISITOR_PROFILE: InvestorProfile = {
 
 const createInitialState = (existingAdmin?: InvestorProfile): PlatformPersistedState => ({
   activeInvestorId: '',
+  adminAuthenticated: false,
   investors: [existingAdmin ? { ...createAdminProfile(), password: existingAdmin.password } : createAdminProfile()],
   holdings: [],
   transactions: [],
 });
 
+function clearLegacyPlatformStorage() {
+  try {
+    for (const key of LEGACY_STORAGE_KEYS) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 function loadInitialState(): PlatformPersistedState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      // One-time migration from v6: preserve only the Admin account (and its configured password);
-      // delete all investor accounts, holdings, and transaction activity so investors re-register.
-      const prevRaw = window.localStorage.getItem(PREVIOUS_STORAGE_KEY);
-      if (prevRaw) {
-        try {
-          const prevParsed = JSON.parse(prevRaw) as PlatformPersistedState;
-          const prevAdmin = Array.isArray(prevParsed?.investors)
-            ? prevParsed.investors.find((inv) => inv.id === ADMIN_ID || inv.role === 'admin')
-            : undefined;
-          return createInitialState(prevAdmin);
-        } catch {
-          return createInitialState();
-        }
-      }
+      // Fresh start reset (v8): remove all prior account storage keys and start blank.
+      clearLegacyPlatformStorage();
       return createInitialState();
     }
 
@@ -393,12 +403,19 @@ function loadInitialState(): PlatformPersistedState {
 
     const validActiveId =
       typeof parsed.activeInvestorId === 'string' &&
-      normalizedInvestors.some((inv) => inv.id === parsed.activeInvestorId && !inv.isBanned)
+      normalizedInvestors.some(
+        (inv) =>
+          inv.id === parsed.activeInvestorId &&
+          inv.role !== 'admin' &&
+          inv.id !== ADMIN_ID &&
+          !inv.isBanned
+      )
         ? parsed.activeInvestorId
         : '';
 
     return settleUgandaDailyIncome({
       activeInvestorId: validActiveId,
+      adminAuthenticated: Boolean(parsed.adminAuthenticated),
       investors: normalizedInvestors,
       holdings: Array.isArray(parsed.holdings) ? parsed.holdings : [],
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
@@ -439,7 +456,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const matchedInvestor = useMemo(
     () =>
       state.activeInvestorId
-        ? state.investors.find((inv) => inv.id === state.activeInvestorId) ?? null
+        ? state.investors.find(
+            (inv) =>
+              inv.id === state.activeInvestorId &&
+              inv.role !== 'admin' &&
+              inv.id !== ADMIN_ID
+          ) ?? null
         : null,
     [state.investors, state.activeInvestorId]
   );
@@ -681,6 +703,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (!match) {
       return { ok: false, error: 'No investor account is registered with that phone number.' };
     }
+    if (match.role === 'admin' || match.id === ADMIN_ID) {
+      return {
+        ok: false,
+        error: 'Administrator accounts can only sign in through the dedicated Admin App.',
+      };
+    }
     if (match.isBanned) {
       return {
         ok: false,
@@ -689,13 +717,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
     if (!password) {
       return { ok: false, error: 'Please enter your password.' };
-    }
-    if (match.role === 'admin' && !match.password) {
-      return {
-        ok: false,
-        error:
-          'Admin password is not configured yet. Open Admin Portal to verify your email and set your admin password.',
-      };
     }
     if (!match.password || match.password !== password) {
       return {
@@ -706,9 +727,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     setState((prev) => ({ ...prev, activeInvestorId: match.id }));
-    if (match.role !== 'admin') {
-      setJustLoggedIn(true);
-    }
+    setJustLoggedIn(true);
     return { ok: true, data: match };
   };
 
@@ -724,11 +743,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         error: 'No registered investor account matches that phone number.',
       };
     }
-    if (match.role === 'admin') {
+    if (match.role === 'admin' || match.id === ADMIN_ID) {
       return {
         ok: false,
-        error:
-          'Admin password cannot be reset via public investor recovery. Open Admin Portal to reset with your owner email.',
+        error: 'Administrator password recovery is only available inside the dedicated Admin App.',
       };
     }
     if (match.isBanned) {
@@ -1238,7 +1256,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     () => state.investors.find((inv) => inv.role === 'admin' || inv.id === ADMIN_ID),
     [state.investors]
   );
-  const isAdmin = matchedInvestor?.role === 'admin';
+  const isAdmin = Boolean(state.adminAuthenticated && adminProfile);
   const adminHasPassword = Boolean(adminProfile?.password);
 
   const setupAdminAccess = (
@@ -1272,7 +1290,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({
       ...prev,
-      activeInvestorId: updatedAdmin.id,
+      adminAuthenticated: true,
       investors: prev.investors.map((inv) =>
         inv.id === updatedAdmin.id ? updatedAdmin : inv
       ),
@@ -1288,7 +1306,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (adminProfile.password !== password) {
       return { ok: false, error: 'Incorrect Admin password.' };
     }
-    setState((prev) => ({ ...prev, activeInvestorId: adminProfile.id }));
+    setState((prev) => ({ ...prev, adminAuthenticated: true }));
     return { ok: true, data: adminProfile };
   };
 
@@ -1328,7 +1346,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({
       ...prev,
-      activeInvestorId: updatedAdmin.id,
+      adminAuthenticated: true,
       investors: prev.investors.map((inv) =>
         inv.id === updatedAdmin.id ? updatedAdmin : inv
       ),
@@ -1338,11 +1356,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOutAdmin = () => {
-    setState((prev) => ({ ...prev, activeInvestorId: '' }));
+    setState((prev) => ({ ...prev, adminAuthenticated: false }));
   };
 
   const adminGrantProductAndBonus = (input: AdminGrantInput): ActionResult => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const target = state.investors.find((inv) => inv.id === input.investorId);
@@ -1440,7 +1458,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminAdjustBalance = (input: AdminAdjustInput): ActionResult => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const target = state.investors.find((inv) => inv.id === input.investorId);
@@ -1502,7 +1520,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminApproveTransaction = (txId: string): ActionResult => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const targetTx = state.transactions.find((t) => t.id === txId);
@@ -1540,7 +1558,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminRejectTransaction = (txId: string): ActionResult => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const targetTx = state.transactions.find((t) => t.id === txId);
@@ -1578,7 +1596,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminToggleBanInvestor = (investorId: string): ActionResult<boolean> => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const target = state.investors.find((inv) => inv.id === investorId);
@@ -1606,7 +1624,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminToggleFreezeWithdraw = (investorId: string): ActionResult<boolean> => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const target = state.investors.find((inv) => inv.id === investorId);
@@ -1634,7 +1652,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const adminDeleteInvestor = (investorId: string): ActionResult => {
-    if (activeInvestor.role !== 'admin') {
+    if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
     }
     const target = state.investors.find((inv) => inv.id === investorId);
@@ -1652,8 +1670,35 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
+  const adminDeleteAllAccounts = (
+    options?: { resetAdminPassword?: boolean }
+  ): ActionResult => {
+    if (!isAdmin) {
+      return { ok: false, error: 'Admin privileges are required for this action.' };
+    }
+    const resetAdminPassword = Boolean(options?.resetAdminPassword);
+    clearLegacyPlatformStorage();
+    const freshState: PlatformPersistedState = {
+      ...createInitialState(resetAdminPassword ? undefined : adminProfile),
+      adminAuthenticated: !resetAdminPassword,
+    };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(freshState));
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
+    setState(freshState);
+    return { ok: true };
+  };
+
   const resetDemoPlatform = () => {
-    const fresh = createInitialState(adminProfile);
+    clearLegacyPlatformStorage();
+    const fresh = createInitialState();
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+    } catch {
+      // Ignore storage quota errors cleanly
+    }
     setState(fresh);
   };
 
@@ -1704,6 +1749,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         adminToggleBanInvestor,
         adminToggleFreezeWithdraw,
         adminDeleteInvestor,
+        adminDeleteAllAccounts,
         resetDemoPlatform,
       }}
     >

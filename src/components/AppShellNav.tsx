@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Home, Layers, Menu, User, Users, X } from 'lucide-react';
+import { Home, Layers, User, Users } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 
@@ -16,8 +15,7 @@ const PRIMARY_TABS: { id: AppView; label: string }[] = [
 ];
 
 export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
-  const { activeInvestor, isAuthenticated, isAdmin } = usePlatform();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { activeInvestor, isAuthenticated } = usePlatform();
 
   const initial = isAuthenticated
     ? (activeInvestor.name || activeInvestor.username || 'B')
@@ -28,7 +26,6 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
 
   const handleSelect = (view: AppView) => {
     onNavigate(view);
-    setDrawerOpen(false);
   };
 
   const isTabActive = (id: AppView) => {
@@ -36,44 +33,17 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
       return (
         activeView === 'my-account' ||
         activeView === 'login' ||
-        activeView === 'register' ||
-        activeView === 'admin'
+        activeView === 'register'
       );
     }
     return activeView === id;
   };
 
-  return (
-    <>
-      {/* Top Bar (Mobile: Menu + Center Brand Pill + Avatar | Desktop: 3-zone bar) */}
+  if (!isAuthenticated) {
+    return (
       <header className="sticky top-0 z-40 bg-[#F3F6FB]/95 backdrop-blur-md border-b border-[#E2E8F0]">
-        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-          {/* Mobile Left: Menu button | Desktop Left: Brand wordmark */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open navigation menu"
-              className="lg:hidden w-11 h-11 rounded-full bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-center text-[#2563EB] hover:bg-[#EEF2F8] transition-colors cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelect('my-page')}
-              className="hidden lg:inline-flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Bell Festival Gifter
-            </button>
-          </div>
-
-          {/* Mobile Center: Brand Card matching screenshot | Desktop Center: 4 concise links */}
-          <button
-            type="button"
-            onClick={() => handleSelect('my-page')}
-            className="lg:hidden inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs cursor-pointer max-w-[230px]"
-          >
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="inline-flex items-center gap-2.5">
             <span className="w-8 h-8 rounded-xl bg-[#064E3B] text-white flex items-center justify-center shrink-0">
               <svg
                 aria-hidden="true"
@@ -87,10 +57,78 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
             </span>
-            <span className="text-xs font-bold tracking-tight text-[#0F172A] truncate">
-              BELL FESTIVAL <span className="text-[#2563EB]">GIFTER</span>
+            <span className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-[#0F172A] whitespace-nowrap">
+              Bell Festival Gifter
             </span>
-          </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleSelect('register')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeView !== 'login'
+                  ? 'bg-[#064E3B] text-white'
+                  : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:bg-[#F8FAFC]'
+              }`}
+            >
+              Register
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelect('login')}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeView === 'login'
+                  ? 'bg-[#064E3B] text-white'
+                  : 'bg-white border border-[#E2E8F0] text-[#0F172A] hover:bg-[#F8FAFC]'
+              }`}
+            >
+              Log In
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+  }
+
+  return (
+    <>
+      {/* Top Bar (Mobile: Brand Pill + Avatar | Desktop: 3-zone bar) */}
+      <header className="sticky top-0 z-40 bg-[#F3F6FB]/95 backdrop-blur-md border-b border-[#E2E8F0]">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+          {/* Desktop Left: Brand wordmark | Mobile Left: Brand Card */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleSelect('my-page')}
+              className="hidden lg:inline-flex items-center gap-2.5 font-display text-2xl font-semibold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Bell Festival Gifter
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelect('my-page')}
+              className="lg:hidden inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-2xl bg-white border border-[#E2E8F0] shadow-xs cursor-pointer max-w-[240px]"
+            >
+              <span className="w-8 h-8 rounded-xl bg-[#064E3B] text-white flex items-center justify-center shrink-0">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+              </span>
+              <span className="text-xs font-bold tracking-tight text-[#0F172A] truncate">
+                BELL FESTIVAL <span className="text-[#2563EB]">GIFTER</span>
+              </span>
+            </button>
+          </div>
 
           <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-7">
             {PRIMARY_TABS.map((tab) => {
@@ -116,16 +154,12 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
             })}
           </nav>
 
-          {/* Mobile Right: Avatar Circle */}
+          {/* Right: Avatar Circle */}
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => handleSelect('my-account')}
-              aria-label={
-                isAuthenticated
-                  ? `Open My account (${activeInvestor.name})`
-                  : 'Open My account (Sign in or Register)'
-              }
+              aria-label={`Open My account (${activeInvestor.name})`}
               className="lg:hidden w-11 h-11 rounded-full bg-white border border-[#E2E8F0] shadow-xs flex items-center justify-center text-sm font-bold text-[#2563EB] hover:bg-[#EEF2F8] transition-colors cursor-pointer"
             >
               {initial}
@@ -133,71 +167,6 @@ export function AppShellNav({ activeView, onNavigate }: AppShellNavProps) {
           </div>
         </div>
       </header>
-
-      {/* Mobile Slide-Out Navigation Drawer */}
-      {drawerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation Menu"
-          className="fixed inset-0 z-50 bg-[#0F172A]/40 backdrop-blur-[2px] flex"
-        >
-          <div className="w-72 max-w-[85vw] bg-white h-full p-5 flex flex-col justify-between shadow-xl">
-            <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-4">
-                <div>
-                  <p className="font-display text-xl font-semibold text-[#0F172A]">
-                    Bell Festival Gifter
-                  </p>
-                  <p className="text-xs text-[#64748B]">
-                    {isAuthenticated ? `@${activeInvestor.username}` : 'Not signed in'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  aria-label="Close menu"
-                  className="w-10 h-10 rounded-full border border-[#E2E8F0] flex items-center justify-center text-[#0F172A] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-1">
-                {(
-                  [
-                    { id: 'my-page', label: 'My page' },
-                    { id: 'vip-plan', label: 'Vip plan' },
-                    { id: 'my-team', label: 'My team' },
-                    { id: 'my-account', label: 'My account' },
-                    { id: 'admin', label: isAdmin ? 'Admin Dashboard' : 'Admin Portal' },
-                    { id: 'login', label: 'Log In / Reset Password' },
-                    { id: 'register', label: 'Register Investor' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelect(item.id)}
-                    className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                      activeView === item.id
-                        ? 'bg-[#EFF6FF] text-[#2563EB]'
-                        : 'text-[#0F172A] hover:bg-[#F3F6FB]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <p className="text-[11px] text-[#64748B] border-t border-[#E2E8F0] pt-3">
-              Bell Festival Gifter Investment Platform
-            </p>
-          </div>
-          <div className="flex-1" onClick={() => setDrawerOpen(false)} />
-        </div>
-      )}
 
       {/* Mobile Fixed Bottom Navigation Bar (4 primary tabs) */}
       <nav

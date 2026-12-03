@@ -6,8 +6,7 @@ export type AppView =
   | 'my-team'
   | 'my-account'
   | 'login'
-  | 'register'
-  | 'admin';
+  | 'register';
 
 export interface AssetAllocationSlice {
   label: string;

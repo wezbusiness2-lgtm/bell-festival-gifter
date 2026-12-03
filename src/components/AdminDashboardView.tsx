@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
-  ArrowLeft,
   ArrowUpFromLine,
   Ban,
   Check,
@@ -21,14 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import { AppView, InvestorProfile } from '../types/investment';
+import { InvestorProfile } from '../types/investment';
+import { openInvestorApp } from '../utils/appMode';
 import { formatCurrency, formatShortDate } from '../utils/finance';
 
-interface AdminDashboardViewProps {
-  onNavigate: (view: AppView) => void;
-}
-
-export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
+export function AdminDashboardView() {
   const {
     investors,
     holdings,
@@ -47,6 +43,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
     adminToggleBanInvestor,
     adminToggleFreezeWithdraw,
     adminDeleteInvestor,
+    adminDeleteAllAccounts,
   } = usePlatform();
 
   const investorAccounts = useMemo(
@@ -87,6 +84,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
   >('all');
   const [selectedReviewInvestorId, setSelectedReviewInvestorId] = useState<string | null>(null);
   const [confirmDeleteInvestorId, setConfirmDeleteInvestorId] = useState<string | null>(null);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [accountMgmtSuccess, setAccountMgmtSuccess] = useState<string | null>(null);
   const [accountMgmtError, setAccountMgmtError] = useState<string | null>(null);
 
@@ -426,6 +424,20 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
       setSelectedReviewInvestorId(null);
     }
     setAccountMgmtSuccess(`Deleted investor account ${inv.name} (@${inv.username}).`);
+  };
+
+  const handleDeleteAllAccountsAndRefresh = () => {
+    setAccountMgmtError(null);
+    setAccountMgmtSuccess(null);
+    const res = adminDeleteAllAccounts({ resetAdminPassword: false });
+    if (!res.ok) {
+      setAccountMgmtError(res.error ?? 'Could not reset platform accounts.');
+      return;
+    }
+    setConfirmResetAll(false);
+    setConfirmDeleteInvestorId(null);
+    setSelectedReviewInvestorId(null);
+    window.location.reload();
   };
 
   const handleApproveDeposit = (txId: string, label: string) => {
@@ -791,10 +803,10 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
 
           <button
             type="button"
-            onClick={() => onNavigate('my-account')}
+            onClick={openInvestorApp}
             className="w-full min-h-[40px] py-2 rounded-xl border border-[#E2E8F0] text-xs font-semibold text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
           >
-            Back to My account
+            Go to Investor App
           </button>
         </div>
       </div>
@@ -802,7 +814,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
   }
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 pb-28 lg:pb-14">
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 pb-16">
       {/* Header */}
       <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -827,29 +839,17 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => onNavigate('my-account')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#0F172A] hover:bg-white transition-colors min-h-[44px] cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            My account
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              signOutAdmin();
-              onNavigate('my-account');
-            }}
+            onClick={() => signOutAdmin()}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors min-h-[44px] cursor-pointer"
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
-            Exit Admin
+            Sign Out Admin
           </button>
         </div>
       </section>
 
       {/* 4 Platform Totals KPI Cards */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
+      <section id="admin-overview" className="scroll-mt-20 grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
         <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
             <span className="text-xs sm:text-sm font-medium text-[#475569]">
@@ -922,7 +922,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
       {/* Separate Pending Approvals: Pending Deposits + Pending Withdrawals */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pending Deposit Approvals */}
-        <section className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
+        <section id="admin-deposits" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
           <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
@@ -1027,7 +1027,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
         </section>
 
         {/* Pending Withdrawal Approvals */}
-        <section className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
+        <section id="admin-withdrawals" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
           <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-xl bg-[#FFFBEB] text-[#B45309] flex items-center justify-center shrink-0">
@@ -1136,8 +1136,9 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Grant Free Product and Bonus */}
         <form
+          id="admin-grants"
           onSubmit={handleGrantSubmit}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4"
+          className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4"
         >
           <div className="flex items-center gap-3 border-b border-[#E2E8F0] pb-3.5">
             <span className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
@@ -1268,8 +1269,9 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
 
         {/* Adjustments */}
         <form
+          id="admin-adjustments"
           onSubmit={handleAdjustSubmit}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4"
+          className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4"
         >
           <div className="flex items-center gap-3 border-b border-[#E2E8F0] pb-3.5">
             <span className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
@@ -1428,7 +1430,7 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
       </section>
 
       {/* Investor Account Management */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
+      <section id="admin-investors" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
         <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1457,28 +1459,59 @@ export function AdminDashboardView({ onNavigate }: AdminDashboardViewProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all', label: 'All Accounts' },
-                { id: 'active', label: 'Active Plans' },
-                { id: 'frozen', label: 'Withdraw Frozen' },
-                { id: 'banned', label: 'Banned' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setAccountStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer ${
-                  accountStatusFilter === tab.id
-                    ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                    : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:text-[#0F172A]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All Accounts' },
+                  { id: 'active', label: 'Active Plans' },
+                  { id: 'frozen', label: 'Withdraw Frozen' },
+                  { id: 'banned', label: 'Banned' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAccountStatusFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer ${
+                    accountStatusFilter === tab.id
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {investorAccounts.length > 0 &&
+              (confirmResetAll ? (
+                <div className="inline-flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDeleteAllAccountsAndRefresh}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] whitespace-nowrap cursor-pointer"
+                  >
+                    Confirm Delete All &amp; Refresh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetAll(false)}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#64748B] hover:text-[#0F172A] whitespace-nowrap cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetAll(true)}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Delete All Accounts &amp; Refresh
+                </button>
+              ))}
           </div>
         </div>
 

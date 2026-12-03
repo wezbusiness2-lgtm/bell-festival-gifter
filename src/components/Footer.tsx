@@ -1,3 +1,4 @@
+import { usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 
 interface FooterProps {
@@ -5,6 +6,8 @@ interface FooterProps {
 }
 
 export function Footer({ onNavigate }: FooterProps) {
+  const { isAuthenticated } = usePlatform();
+
   return (
     <footer className="hidden lg:block border-t border-[#E2E8F0] bg-white">
       <div className="max-w-[1160px] mx-auto px-6 py-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -17,60 +20,41 @@ export function Footer({ onNavigate }: FooterProps) {
           </p>
         </div>
 
-        <nav
-          aria-label="Footer Navigation"
-          className="flex flex-wrap items-center gap-6 text-xs text-[#64748B]"
-        >
-          <button
-            type="button"
-            onClick={() => onNavigate('my-page')}
-            className="hover:text-[#0F172A] cursor-pointer"
+        {isAuthenticated && (
+          <nav
+            aria-label="Footer Navigation"
+            className="flex flex-wrap items-center gap-6 text-xs text-[#64748B]"
           >
-            My page
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('vip-plan')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            Vip plan
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('my-team')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            My team
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('my-account')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            My account
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('login')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            Log In
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('register')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            Register
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className="hover:text-[#0F172A] cursor-pointer"
-          >
-            Admin Dashboard
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => onNavigate('my-page')}
+              className="hover:text-[#0F172A] cursor-pointer"
+            >
+              My page
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('vip-plan')}
+              className="hover:text-[#0F172A] cursor-pointer"
+            >
+              Vip plan
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('my-team')}
+              className="hover:text-[#0F172A] cursor-pointer"
+            >
+              My team
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('my-account')}
+              className="hover:text-[#0F172A] cursor-pointer"
+            >
+              My account
+            </button>
+          </nav>
+        )}
 
         <p className="text-xs text-[#64748B]">
           © {new Date().getFullYear()} Bell Festival Gifter

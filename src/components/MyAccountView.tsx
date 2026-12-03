@@ -27,10 +27,8 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
     activeTransactions,
     hasActiveBell,
     isWithdrawalAccountBound,
-    isAdmin,
     bindWithdrawalAccount,
     signOutInvestor,
-    signOutAdmin,
   } = usePlatform();
 
   const [txFilter, setTxFilter] = useState<'all' | 'daily_income' | 'deposit' | 'withdraw'>('all');
@@ -586,12 +584,8 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
           <button
             type="button"
             onClick={() => {
-              if (isAdmin) {
-                signOutAdmin();
-              } else {
-                signOutInvestor();
-              }
-              onNavigate('login');
+              signOutInvestor();
+              onNavigate('register');
             }}
             className="w-full min-h-[48px] py-3 px-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-sm font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
           >

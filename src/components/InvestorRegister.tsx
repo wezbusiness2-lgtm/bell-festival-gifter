@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Eye, EyeOff } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
-import { CHRISTMAS_WISHES_IMAGE_URL } from '../data/funds';
 import { AppView } from '../types/investment';
 import { formatCurrency } from '../utils/finance';
 
@@ -13,12 +12,10 @@ interface InvestorRegisterProps {
 type AuthMode = 'login' | 'register' | 'reset';
 
 export function InvestorRegister({
-  initialMode = 'login',
+  initialMode = 'register',
   onNavigate,
 }: InvestorRegisterProps) {
   const {
-    activeInvestor,
-    isAuthenticated,
     registerInvestor,
     signInInvestor,
     findInvestorByPhone,
@@ -59,15 +56,6 @@ export function InvestorRegister({
   const [error, setError] = useState<string | null>(null);
   const [registeredName, setRegisteredName] = useState<string | null>(null);
   const [registeredBalance, setRegisteredBalance] = useState<number | null>(null);
-  const [wishesImgFailed, setWishesImgFailed] = useState(false);
-  const authCardRef = useRef<HTMLDivElement | null>(null);
-
-  const jumpToAuthMode = (targetMode: AuthMode) => {
-    setMode(targetMode);
-    setError(null);
-    setResetSuccess(null);
-    authCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
 
   const matchedResetAccount = useMemo(
     () => findInvestorByPhone(resetPhone),
@@ -144,151 +132,19 @@ export function InvestorRegister({
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 lg:pb-20 space-y-8 sm:space-y-10">
-      {!isAuthenticated && (
-        <section
-          aria-label="Bell Festival Gifter Christmas and New Year Wishes"
-          className="relative overflow-hidden rounded-2xl border border-[#064E3B] bg-[#042F24] text-white shadow-sm"
-        >
-          {!wishesImgFailed ? (
-            <img
-              src={CHRISTMAS_WISHES_IMAGE_URL}
-              alt="Golden Bell Festival bells with crimson and emerald ribbons and warm candlelight"
-              referrerPolicy="no-referrer"
-              draggable={false}
-              onError={() => setWishesImgFailed(true)}
-              className="absolute inset-0 w-full h-full object-cover object-right opacity-85"
-            />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-br from-[#042F24] via-[#064E3B] to-[#14532D] flex items-center justify-end pr-12 opacity-90"
-            >
-              <Bell className="w-28 h-28 text-[#FDE68A]/20" />
-            </div>
-          )}
-
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-b from-[#042F24]/90 via-[#042F24]/82 to-[#042F24]/75 lg:bg-gradient-to-r lg:from-[#042F24]/98 lg:via-[#042F24]/85 lg:to-[#042F24]/20"
-          />
-
-          <div className="relative z-10 px-6 py-7 sm:px-10 sm:py-10 max-w-2xl space-y-4">
-            <div className="flex items-center gap-2 text-xs font-medium tracking-wide text-[#FDE68A]">
-              <span>Bell Festival Gifter</span>
-              <span aria-hidden="true">·</span>
-              <span>Christmas &amp; New Year Wishes</span>
-            </div>
-
-            <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-semibold leading-[1.12] text-white [text-wrap:balance]">
-              Wishing You a Merry Christmas &amp; a Prosperous New Year
-            </h2>
-
-            <p className="text-sm sm:text-[15px] leading-relaxed text-[#E2E8F0] max-w-xl">
-              To every cherished Bell Festival Gifter investor: thank you for ringing in a season of
-              shared growth with us. May your Christmas shine with warmth, peace, and celebration,
-              and may the New Year bring steady daily returns, thriving referral teams, and lasting
-              prosperity for you and your family.
-            </p>
-
-            <div className="pt-1 flex flex-wrap items-center gap-4">
-              <button
-                type="button"
-                onClick={() => jumpToAuthMode('register')}
-                className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#D97706] text-white text-xs sm:text-sm font-semibold hover:bg-[#B45309] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Register &amp; Claim UGX 3,000 Gift
-              </button>
-              <button
-                type="button"
-                onClick={() => jumpToAuthMode('login')}
-                className="min-h-[44px] px-2 py-2 text-xs sm:text-sm font-semibold text-[#FDE68A] underline underline-offset-4 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Already registered? Log In
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-        {/* Left: Editorial Onboarding & Access Context */}
-        <div className="lg:col-span-5 space-y-6 pt-2">
-          <div>
-            <p className="text-xs font-medium text-[#B45309]">Investor Access &amp; Vault</p>
-            <h1 className="font-display text-4xl font-semibold text-[#14171A] mt-1 leading-tight">
-              {mode === 'login'
-                ? 'Log in to your Investment Vault.'
-                : mode === 'reset'
-                ? 'Reset your password via phone.'
-                : 'Open your Festival Investment Vault.'}
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed text-[#5C626B]">
-              {mode === 'login'
-                ? 'Access your active VIP plans, track daily earnings, and manage deposits or withdrawals using your registered phone number and password.'
-                : mode === 'reset'
-                ? 'Enter the phone number linked to your investor profile to verify your account and set a new password automatically.'
-                : 'Register an investor profile to activate VIP daily-yield plans, track portfolio growth, and invite referral team members.'}
-            </p>
-          </div>
-
-          <div className="divide-y divide-[#E5E2DC] border-y border-[#E5E2DC]">
-            <div className="py-4">
-              <p className="text-sm font-semibold text-[#14171A]">
-                01. Phone-Verified Log In
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#5C626B]">
-                Every investor profile is anchored to a registered phone number for quick sign-in
-                and instant automatic password recovery.
-              </p>
-            </div>
-            <div className="py-4">
-              <p className="text-sm font-semibold text-[#14171A]">
-                02. Registration Bonus &amp; Referrals
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#5C626B]">
-                New investor accounts receive an instant{' '}
-                <span className="font-mono font-semibold text-[#064E3B] tabular-nums">
-                  UGX 3,000
-                </span>{' '}
-                registration bonus and can link an invitation referral code at sign-up.
-              </p>
-            </div>
-            <div className="py-4">
-              <p className="text-sm font-semibold text-[#14171A]">
-                03. Active Session
-              </p>
-              {isAuthenticated ? (
-                <p className="mt-1 text-xs leading-relaxed text-[#5C626B]">
-                  Signed in as{' '}
-                  <span className="font-semibold text-[#14171A]">{activeInvestor.name}</span> (
-                  <span className="font-mono text-[#064E3B] tabular-nums">
-                    {formatCurrency(activeInvestor.cashBalance)}
-                  </span>{' '}
-                  available).
-                </p>
-              ) : (
-                <p className="mt-1 text-xs leading-relaxed text-[#5C626B]">
-                  No investor is currently signed in. Register a new investor account or log in with
-                  your phone number.
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => onNavigate('admin')}
-                className="mt-2.5 text-xs font-medium text-[#064E3B] underline underline-offset-4 hover:text-[#043B2C] cursor-pointer"
-              >
-                Platform Owner? Open Admin Portal
-              </button>
-            </div>
-          </div>
+    <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 lg:pb-20">
+      <div className="bg-white border border-[#E5E2DC] rounded-xl p-6 sm:p-8 shadow-xs">
+        <div className="mb-5">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#14171A] leading-tight">
+            {mode === 'login'
+              ? 'Log In'
+              : mode === 'reset'
+              ? 'Reset Password'
+              : 'Create Account'}
+          </h1>
         </div>
-
-        {/* Right: Auth Workbench Card */}
-        <div ref={authCardRef} className="lg:col-span-7 scroll-mt-20">
-          <div className="bg-white border border-[#E5E2DC] rounded-xl p-6 sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E2DC] pb-5 mb-6">
-              <div className="inline-flex items-center gap-1 p-1 bg-[#F3F1EC] border border-[#E5E2DC] rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E2DC] pb-5 mb-6">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#F3F1EC] border border-[#E5E2DC] rounded-lg">
                 <button
                   type="button"
                   onClick={() => {
@@ -823,8 +679,6 @@ export function InvestorRegister({
                 </div>
               </form>
             )}
-          </div>
-        </div>
       </div>
     </div>
   );
