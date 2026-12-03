@@ -8,9 +8,12 @@ import {
   Eye,
   EyeOff,
   Gift,
+  KeyRound,
+  Loader2,
   Lock,
   LogOut,
   Search,
+  Send,
   Shield,
   SlidersHorizontal,
   Snowflake,
@@ -19,7 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { usePlatform } from '../context/PlatformContext';
+import { PesaJetProvider, usePlatform } from '../context/PlatformContext';
 import { InvestorProfile } from '../types/investment';
 import { openInvestorApp } from '../utils/appMode';
 import { formatCurrency, formatShortDate } from '../utils/finance';
@@ -44,6 +47,10 @@ export function AdminDashboardView() {
     adminToggleFreezeWithdraw,
     adminDeleteInvestor,
     adminDeleteAllAccounts,
+    pesajetConfig,
+    hasAdminPayoutToken,
+    authorizeAdminPayoutSession,
+    adminSendPesaJetPayout,
   } = usePlatform();
 
   const investorAccounts = useMemo(
@@ -93,6 +100,10 @@ export function AdminDashboardView() {
   const [depositApprovalError, setDepositApprovalError] = useState<string | null>(null);
   const [withdrawApprovalSuccess, setWithdrawApprovalSuccess] = useState<string | null>(null);
   const [withdrawApprovalError, setWithdrawApprovalError] = useState<string | null>(null);
+  const [payoutLoadingTxId, setPayoutLoadingTxId] = useState<string | null>(null);
+  const [payoutProviderByTx, setPayoutProviderByTx] = useState<Record<string, 'auto' | PesaJetProvider>>({});
+  const [payoutAuthPassword, setPayoutAuthPassword] = useState('');
+  const [payoutAuthLoading, setPayoutAuthLoading] = useState(false);
 
   const effectiveGrantInvestorId = investorAccounts.some((i) => i.id === grantInvestorId)
     ? grantInvestorId
@@ -485,6 +496,38 @@ export function AdminDashboardView() {
       return;
     }
     setWithdrawApprovalSuccess(`Rejected ${label} and refunded requested amount.`);
+  };
+
+  const handleAuthorizePayoutsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWithdrawApprovalError(null);
+    setWithdrawApprovalSuccess(null);
+    setPayoutAuthLoading(true);
+    const res = await authorizeAdminPayoutSession(payoutAuthPassword);
+    setPayoutAuthLoading(false);
+    if (!res.ok) {
+      setWithdrawApprovalError(res.error ?? 'Could not authorize live payouts.');
+      return;
+    }
+    setPayoutAuthPassword('');
+    setWithdrawApprovalSuccess('Live PesaJet payout session authorized.');
+  };
+
+  const handleSendAutoPayout = async (txId: string, label: string) => {
+    setWithdrawApprovalError(null);
+    setWithdrawApprovalSuccess(null);
+    setPayoutLoadingTxId(txId);
+    const chosen = payoutProviderByTx[txId];
+    const provider = chosen && chosen !== 'auto' ? chosen : undefined;
+    const res = await adminSendPesaJetPayout(txId, provider);
+    setPayoutLoadingTxId(null);
+    if (!res.ok || !res.data) {
+      setWithdrawApprovalError(res.error ?? 'Could not send PesaJet payout.');
+      return;
+    }
+    setWithdrawApprovalSuccess(
+      `Sent ${formatCurrency(res.data.amount)} via ${res.data.provider.toUpperCase()} to ${res.data.phoneNumber} for ${label} (Tx: ${res.data.transactionId}).`
+    );
   };
 
   const handleAdminSetupSubmit = (e: React.FormEvent) => {
@@ -1031,7 +1074,7 @@ export function AdminDashboardView() {
 
         {/* Pending Withdrawal Approvals */}
         <section id="admin-withdrawals" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
-          <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-xl bg-[#FFFBEB] text-[#B45309] flex items-center justify-center shrink-0">
                 <ArrowUpFromLine className="w-5 h-5" aria-hidden="true" />
@@ -1041,11 +1084,54 @@ export function AdminDashboardView() {
                   Pending Withdrawal Approvals ({pendingWithdrawals.length})
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Review requested amount, 15% tax, and net payout before releasing funds.
+                  Send instant PesaJet Mobile Money payouts or approve manual transfers.
                 </p>
               </div>
             </div>
+            {pesajetConfig.loaded && (
+              <span
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                  pesajetConfig.configured
+                    ? 'bg-[#ECFDF5] text-[#059669] border-[#A7F3D0]'
+                    : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                }`}
+              >
+                {pesajetConfig.configured ? 'PesaJet Ready' : 'PesaJet Keys Not Set'}
+              </span>
+            )}
           </div>
+
+          {!hasAdminPayoutToken && pesajetConfig.configured && (
+            <form
+              onSubmit={handleAuthorizePayoutsSubmit}
+              className="mx-5 sm:mx-6 mt-4 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 space-y-2.5"
+            >
+              <p className="text-xs font-bold text-[#1E3A8A] inline-flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Authorize Live PesaJet Payouts
+              </p>
+              <p className="text-[11px] text-[#1E40AF]">
+                Re-enter your Admin password once in this tab to unlock live Mobile Money payouts.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="password"
+                  required
+                  value={payoutAuthPassword}
+                  onChange={(e) => setPayoutAuthPassword(e.target.value)}
+                  placeholder="Enter Admin password"
+                  className="flex-1 px-3 py-2 text-xs bg-white border border-[#BFDBFE] rounded-lg text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="submit"
+                  disabled={payoutAuthLoading}
+                  className="px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {payoutAuthLoading ? 'Verifying...' : 'Authorize Payouts'}
+                </button>
+              </div>
+            </form>
+          )}
 
           {(withdrawApprovalError || withdrawApprovalSuccess) && (
             <div className="px-5 sm:px-6 pt-4">
@@ -1079,6 +1165,8 @@ export function AdminDashboardView() {
                 const tax = tx.taxAmount ?? Math.round(tx.amount * 0.15);
                 const net = tx.netAmount ?? Math.max(0, tx.amount - tax);
                 const actionSummary = `withdrawal of ${formatCurrency(tx.amount)} for ${ownerLabel}`;
+                const isSending = payoutLoadingTxId === tx.id;
+                const selectedNetwork = payoutProviderByTx[tx.id] ?? 'auto';
                 return (
                   <div
                     key={tx.id}
@@ -1109,19 +1197,58 @@ export function AdminDashboardView() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <select
+                        aria-label={`Network for ${ownerLabel}`}
+                        value={selectedNetwork}
+                        disabled={isSending}
+                        onChange={(e) =>
+                          setPayoutProviderByTx((prev) => ({
+                            ...prev,
+                            [tx.id]: e.target.value as 'auto' | PesaJetProvider,
+                          }))
+                        }
+                        className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#0F172A]"
+                      >
+                        <option value="auto">Auto Network</option>
+                        <option value="mtn">MTN MoMo</option>
+                        <option value="airtel">Airtel Money</option>
+                      </select>
+
                       <button
                         type="button"
+                        disabled={isSending || !pesajetConfig.configured || !hasAdminPayoutToken}
+                        onClick={() => void handleSendAutoPayout(tx.id, actionSummary)}
+                        className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:bg-[#E2E8F0] disabled:text-[#64748B] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        {isSending ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            Sending Payout...
+                          </>
+                        ) : (
+                          <>
+                            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                            Send Auto Payout
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSending}
                         onClick={() => handleApproveWithdrawal(tx.id, actionSummary)}
-                        className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#059669] text-white text-xs font-semibold hover:bg-[#047857] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-[#059669] text-white text-xs font-semibold hover:bg-[#047857] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        Approve Withdraw
+                        Manual Paid
                       </button>
+
                       <button
                         type="button"
+                        disabled={isSending}
                         onClick={() => handleRejectWithdrawal(tx.id, actionSummary)}
-                        className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-3 py-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         Reject &amp; Refund

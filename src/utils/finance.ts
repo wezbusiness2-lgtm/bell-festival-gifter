@@ -106,6 +106,8 @@ export function getUgandaTimeInfo(now = new Date()): {
   };
 }
 
+export const MAX_DAILY_WITHDRAWALS = 2;
+
 export function getWithdrawalWindowStatus(now = new Date()): {
   isOpen: boolean;
   windowLabel: string;
@@ -114,16 +116,12 @@ export function getWithdrawalWindowStatus(now = new Date()): {
   const shifted = toUgandaShiftedDate(now);
   const hours = shifted.getUTCHours();
   const minutes = shifted.getUTCMinutes();
-  const totalMinutes = hours * 60 + minutes;
-  const openMinutes = 9 * 60; // 9:00 AM EAT
-  const closeMinutes = 20 * 60 + 30; // 8:30 PM EAT
-  const isOpen = totalMinutes >= openMinutes && totalMinutes <= closeMinutes;
   const period = hours >= 12 ? 'PM' : 'AM';
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   const currentTimeLabel = `${hour12}:${String(minutes).padStart(2, '0')} ${period} EAT`;
   return {
-    isOpen,
-    windowLabel: '9:00 AM – 8:30 PM EAT',
+    isOpen: true,
+    windowLabel: '24 Hours Daily (Max 2/day)',
     currentTimeLabel,
   };
 }

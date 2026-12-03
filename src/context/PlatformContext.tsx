@@ -3,7 +3,9 @@ import {
   collection,
   deleteField,
   doc,
+  limit,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
   writeBatch,
@@ -23,6 +25,7 @@ import {
   diffUgandaDateKeys,
   getUgandaDateKey,
   getWithdrawalWindowStatus,
+  MAX_DAILY_WITHDRAWALS,
   WITHDRAW_TAX_RATE,
 } from '../utils/finance';
 
@@ -74,6 +77,42 @@ export interface AdminAdjustInput {
   reason?: string;
 }
 
+export type PesaJetProvider = 'mtn' | 'airtel';
+
+export interface PesaJetConfigStatus {
+  configured: boolean;
+  webhookConfigured: boolean;
+  loaded: boolean;
+}
+
+export interface PesaJetCollectionInitResult {
+  transactionId: string;
+  firestoreTxId: string;
+  status: string;
+  amount: number;
+  provider: PesaJetProvider;
+  phoneNumber: string;
+  reference: string;
+}
+
+export interface PesaJetStatusResult {
+  transactionId: string;
+  status: string;
+  amount: number;
+  provider: PesaJetProvider;
+  reference: string;
+  failureReason: string | null;
+  settled: boolean;
+}
+
+export interface PesaJetPayoutResult {
+  transactionId: string;
+  status: string;
+  amount: number;
+  provider: PesaJetProvider;
+  phoneNumber: string;
+}
+
 interface PlatformContextValue {
   funds: InvestmentFund[];
   vipPlans: VipPlan[];
@@ -104,6 +143,8 @@ interface PlatformContextValue {
   dailyCheckInAmount: number;
   hasActiveBell: boolean;
   isWithdrawalAccountBound: boolean;
+  todayWithdrawCount: number;
+  maxDailyWithdrawals: number;
   isAdmin: boolean;
   adminHasPassword: boolean;
   justLoggedIn: boolean;
@@ -138,6 +179,21 @@ interface PlatformContextValue {
     taxAmount: number;
     netAmount: number;
   }>;
+  autoWithdrawCash: (
+    amount: number,
+    withdrawalPassword: string,
+    provider?: PesaJetProvider
+  ) => Promise<
+    ActionResult<{
+      requestedAmount: number;
+      taxAmount: number;
+      netAmount: number;
+      mode: 'auto' | 'pending';
+      transactionId?: string;
+      provider?: PesaJetProvider;
+      phoneNumber?: string;
+    }>
+  >;
   investVipPlan: (planId: string) => ActionResult<PortfolioHolding>;
   investDirect: (fundId: string, amount: number) => ActionResult<PortfolioHolding>;
   adminGrantProductAndBonus: (input: AdminGrantInput) => ActionResult;
@@ -149,6 +205,19 @@ interface PlatformContextValue {
   adminDeleteInvestor: (investorId: string) => ActionResult;
   adminDeleteAllAccounts: (options?: { resetAdminPassword?: boolean }) => Promise<ActionResult>;
   resetDemoPlatform: () => Promise<void>;
+  pesajetConfig: PesaJetConfigStatus;
+  hasAdminPayoutToken: boolean;
+  authorizeAdminPayoutSession: (password: string) => Promise<ActionResult>;
+  initiatePesaJetDeposit: (
+    amount: number,
+    phoneNumber: string,
+    provider?: PesaJetProvider
+  ) => Promise<ActionResult<PesaJetCollectionInitResult>>;
+  checkPesaJetDepositStatus: (transactionId: string) => Promise<ActionResult<PesaJetStatusResult>>;
+  adminSendPesaJetPayout: (
+    txId: string,
+    provider?: PesaJetProvider
+  ) => Promise<ActionResult<PesaJetPayoutResult>>;
 }
 
 const DAILY_CHECK_IN_REWARD = 300;
@@ -511,12 +580,39 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [transactionsLoaded, setTransactionsLoaded] = useState(false);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
+  const [adminApiToken, setAdminApiToken] = useState<string | null>(null);
+  const [pesajetConfig, setPesajetConfig] = useState<PesaJetConfigStatus>({
+    configured: false,
+    webhookConfigured: false,
+    loaded: false,
+  });
   const seededAdminRef = useRef(false);
   const settlingRef = useRef(false);
 
   if (asyncError) {
     throw asyncError;
   }
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/pesajet/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { configured?: boolean; webhookConfigured?: boolean } | null) => {
+        if (!active) return;
+        setPesajetConfig({
+          configured: Boolean(data?.configured),
+          webhookConfigured: Boolean(data?.webhookConfigured),
+          loaded: true,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setPesajetConfig({ configured: false, webhookConfigured: false, loaded: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isCloudReady = investorsLoaded && holdingsLoaded && transactionsLoaded;
 
@@ -539,7 +635,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   // Real-time Firestore listeners for investors, holdings, and transactions
   useEffect(() => {
     const unsubInvestors = onSnapshot(
-      collection(db, 'investors'),
+      query(collection(db, 'investors'), limit(2000)),
       (snapshot) => {
         const docs = snapshot.docs.map((d) => d.data() as InvestorProfile);
         const hasAdmin = docs.some((inv) => inv.id === ADMIN_ID || inv.role === 'admin');
@@ -582,7 +678,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubHoldings = onSnapshot(
-      collection(db, 'holdings'),
+      query(collection(db, 'holdings'), limit(2000)),
       (snapshot) => {
         const docs = snapshot.docs.map((d) => d.data() as PortfolioHolding);
         setState((prev) => ({
@@ -595,7 +691,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     );
 
     const unsubTransactions = onSnapshot(
-      collection(db, 'transactions'),
+      query(collection(db, 'transactions'), limit(2000)),
       (snapshot) => {
         const docs = snapshot.docs.map((d) => d.data() as LedgerTransaction);
         setState((prev) => ({
@@ -1245,11 +1341,19 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const windowStatus = getWithdrawalWindowStatus();
-    if (!windowStatus.isOpen) {
+    const todayKey = getTodayDateKey();
+    const dailyWithdraws = stateRef.current.transactions.filter((tx) => {
+      if (tx.ownerId !== matchedInvestor.id || tx.type !== 'withdraw' || tx.status === 'rejected') {
+        return false;
+      }
+      const dt = new Date(tx.createdAt);
+      return !Number.isNaN(dt.getTime()) && getUgandaDateKey(dt) === todayKey;
+    }).length;
+
+    if (dailyWithdraws >= MAX_DAILY_WITHDRAWALS) {
       return {
         ok: false,
-        error: `Withdrawals are only allowed between ${windowStatus.windowLabel} (current time: ${windowStatus.currentTimeLabel}).`,
+        error: `Daily limit reached: only ${MAX_DAILY_WITHDRAWALS} withdrawals are allowed per day. Please try again tomorrow after 00:00 EAT.`,
       };
     }
 
@@ -1594,6 +1698,32 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = Boolean(state.adminAuthenticated && adminProfile);
   const adminHasPassword = Boolean(adminProfile?.password);
 
+  const acquireAdminApiToken = async (password: string): Promise<ActionResult<string>> => {
+    try {
+      const response = await fetch('/api/admin/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = (await response.json()) as { ok?: boolean; token?: string; error?: string };
+      if (!response.ok || !data.ok || !data.token) {
+        return { ok: false, error: data.error ?? 'Failed to authorize Admin API session.' };
+      }
+      setAdminApiToken(data.token);
+      return { ok: true, data: data.token };
+    } catch {
+      return { ok: false, error: 'Could not reach server to authorize Admin payout session.' };
+    }
+  };
+
+  const authorizeAdminPayoutSession = async (password: string): Promise<ActionResult> => {
+    if (!isAdmin) {
+      return { ok: false, error: 'Admin privileges are required.' };
+    }
+    const res = await acquireAdminApiToken(password);
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  };
+
   const setupAdminAccess = (
     adminEmail: string,
     password: string,
@@ -1639,7 +1769,9 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'investors', ADMIN_ID),
       sanitizeFirestoreDoc(updatedAdmin, INVESTOR_OPT_STRING_KEYS),
       { merge: true }
-    ).catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`));
+    )
+      .then(() => acquireAdminApiToken(password))
+      .catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`));
 
     return { ok: true, data: updatedAdmin };
   };
@@ -1652,6 +1784,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'Incorrect Admin password.' };
     }
     setState((prev) => ({ ...prev, adminAuthenticated: true }));
+    void acquireAdminApiToken(password);
     return { ok: true, data: adminProfile };
   };
 
@@ -1695,14 +1828,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       investors: prev.investors.map((inv) => (inv.id === updatedAdmin.id ? updatedAdmin : inv)),
     }));
 
-    updateDoc(doc(db, 'investors', ADMIN_ID), { password: newPassword }).catch((err) =>
-      captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`)
-    );
+    updateDoc(doc(db, 'investors', ADMIN_ID), { password: newPassword })
+      .then(() => acquireAdminApiToken(newPassword))
+      .catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`));
 
     return { ok: true, data: updatedAdmin };
   };
 
   const signOutAdmin = () => {
+    setAdminApiToken(null);
     setState((prev) => ({ ...prev, adminAuthenticated: false }));
   };
 
@@ -2163,6 +2297,330 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     await adminDeleteAllAccounts({ resetAdminPassword: true });
   };
 
+  const initiatePesaJetDeposit = async (
+    amount: number,
+    phoneNumber: string,
+    provider?: PesaJetProvider
+  ): Promise<ActionResult<PesaJetCollectionInitResult>> => {
+    if (!matchedInvestor) {
+      return { ok: false, error: 'Please register or log in before initiating a deposit.' };
+    }
+    if (matchedInvestor.isBanned) {
+      return { ok: false, error: 'This account is banned and cannot submit deposits.' };
+    }
+    if (!Number.isFinite(amount) || amount < 10000 || amount > 50000000) {
+      return { ok: false, error: 'Enter a deposit between UGX 10,000 and UGX 50,000,000.' };
+    }
+    const cleanPhone = phoneNumber.trim();
+    const digits = cleanPhone.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      return {
+        ok: false,
+        error: 'Enter a valid Uganda Mobile Money number (7–15 digits).',
+      };
+    }
+
+    try {
+      const response = await fetch('/api/pesajet/collect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          investorId: matchedInvestor.id,
+          amount: Math.round(amount),
+          phoneNumber: cleanPhone,
+          ...(provider ? { provider } : {}),
+        }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        transactionId?: string;
+        firestoreTxId?: string;
+        status?: string;
+        amount?: number;
+        provider?: PesaJetProvider;
+        phoneNumber?: string;
+        reference?: string;
+      };
+      if (!response.ok || !data.ok || !data.transactionId || !data.firestoreTxId) {
+        return {
+          ok: false,
+          error: data.error ?? 'Could not initiate Mobile Money prompt.',
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          transactionId: data.transactionId,
+          firestoreTxId: data.firestoreTxId,
+          status: data.status ?? 'PENDING',
+          amount: data.amount ?? Math.round(amount),
+          provider: data.provider ?? provider ?? 'mtn',
+          phoneNumber: data.phoneNumber ?? cleanPhone,
+          reference: data.reference ?? '',
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Could not reach the payment gateway. Please try again or use Manual MoMo Transfer.',
+      };
+    }
+  };
+
+  const checkPesaJetDepositStatus = async (
+    transactionId: string
+  ): Promise<ActionResult<PesaJetStatusResult>> => {
+    try {
+      const response = await fetch(
+        `/api/pesajet/status?transactionId=${encodeURIComponent(transactionId)}`
+      );
+      const data = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        transactionId?: string;
+        status?: string;
+        amount?: number;
+        provider?: PesaJetProvider;
+        reference?: string;
+        failureReason?: string | null;
+        settled?: boolean;
+      };
+      if (!response.ok || !data.ok || !data.transactionId) {
+        return { ok: false, error: data.error ?? 'Failed to check payment status.' };
+      }
+      return {
+        ok: true,
+        data: {
+          transactionId: data.transactionId,
+          status: data.status ?? 'PENDING',
+          amount: data.amount ?? 0,
+          provider: data.provider ?? 'mtn',
+          reference: data.reference ?? '',
+          failureReason: data.failureReason ?? null,
+          settled: Boolean(data.settled),
+        },
+      };
+    } catch {
+      return { ok: false, error: 'Network error while verifying payment status.' };
+    }
+  };
+
+  const adminSendPesaJetPayout = async (
+    txId: string,
+    provider?: PesaJetProvider
+  ): Promise<ActionResult<PesaJetPayoutResult>> => {
+    if (!isAdmin) {
+      return { ok: false, error: 'Admin privileges are required for this action.' };
+    }
+    if (!adminApiToken) {
+      return {
+        ok: false,
+        error: 'Authorize live payouts with your Admin password first.',
+      };
+    }
+
+    try {
+      const response = await fetch('/api/pesajet/payout', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminApiToken}`,
+        },
+        body: JSON.stringify({
+          txId,
+          ...(provider ? { provider } : {}),
+        }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        transactionId?: string;
+        status?: string;
+        amount?: number;
+        provider?: PesaJetProvider;
+        phoneNumber?: string;
+      };
+      if (response.status === 401) {
+        setAdminApiToken(null);
+      }
+      if (!response.ok || !data.ok || !data.transactionId) {
+        return {
+          ok: false,
+          error: data.error ?? 'PesaJet payout failed.',
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          transactionId: data.transactionId,
+          status: data.status ?? 'PENDING',
+          amount: data.amount ?? 0,
+          provider: data.provider ?? provider ?? 'mtn',
+          phoneNumber: data.phoneNumber ?? '',
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Network error while sending payout via PesaJet.',
+      };
+    }
+  };
+
+  const todayWithdrawCount = useMemo(() => {
+    if (!matchedInvestor) return 0;
+    const todayKey = getTodayDateKey();
+    return activeTransactions.filter((tx) => {
+      if (tx.type !== 'withdraw' || tx.status === 'rejected') return false;
+      const dt = new Date(tx.createdAt);
+      return !Number.isNaN(dt.getTime()) && getUgandaDateKey(dt) === todayKey;
+    }).length;
+  }, [activeTransactions, matchedInvestor]);
+
+  const autoWithdrawCash = async (
+    amount: number,
+    withdrawalPassword: string,
+    provider?: PesaJetProvider
+  ): Promise<
+    ActionResult<{
+      requestedAmount: number;
+      taxAmount: number;
+      netAmount: number;
+      mode: 'auto' | 'pending';
+      transactionId?: string;
+      provider?: PesaJetProvider;
+      phoneNumber?: string;
+    }>
+  > => {
+    if (!matchedInvestor) {
+      return { ok: false, error: 'Please register or log in before requesting a withdrawal.' };
+    }
+    if (matchedInvestor.isBanned) {
+      return { ok: false, error: 'This account is banned and cannot submit withdrawals.' };
+    }
+    if (matchedInvestor.withdrawFrozen) {
+      return {
+        ok: false,
+        error: 'Withdrawals are currently frozen on this account by the Administrator.',
+      };
+    }
+    if (!hasActiveBell) {
+      return {
+        ok: false,
+        error:
+          'Withdrawals are only eligible for accounts with an active Bell (VIP plan). Activate a VIP plan first.',
+      };
+    }
+    if (
+      !matchedInvestor.boundPhoneNumber ||
+      !matchedInvestor.boundName ||
+      !matchedInvestor.withdrawalPassword
+    ) {
+      return {
+        ok: false,
+        error:
+          'Please bind your payout account (phone number, registered name, and withdrawal password) in My account before withdrawing.',
+      };
+    }
+    if (!withdrawalPassword || withdrawalPassword !== matchedInvestor.withdrawalPassword) {
+      return {
+        ok: false,
+        error: 'Incorrect withdrawal password. Please check your bound withdrawal password.',
+      };
+    }
+
+    const currentDayKey = getTodayDateKey();
+    const dailyCount = stateRef.current.transactions.filter((tx) => {
+      if (tx.ownerId !== matchedInvestor.id || tx.type !== 'withdraw' || tx.status === 'rejected') {
+        return false;
+      }
+      const dt = new Date(tx.createdAt);
+      return !Number.isNaN(dt.getTime()) && getUgandaDateKey(dt) === currentDayKey;
+    }).length;
+
+    if (dailyCount >= MAX_DAILY_WITHDRAWALS) {
+      return {
+        ok: false,
+        error: `Daily limit reached: only ${MAX_DAILY_WITHDRAWALS} withdrawals are allowed per day. Please try again tomorrow after 00:00 EAT.`,
+      };
+    }
+
+    if (!Number.isFinite(amount) || amount < 5000) {
+      return { ok: false, error: 'Minimum withdrawal amount is UGX 5,000.' };
+    }
+    const cleanAmount = Math.round(amount * 100) / 100;
+    if (cleanAmount > matchedInvestor.cashBalance) {
+      return { ok: false, error: 'Withdrawal exceeds your available account balance.' };
+    }
+
+    try {
+      const response = await fetch('/api/pesajet/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          investorId: matchedInvestor.id,
+          amount: cleanAmount,
+          withdrawalPassword,
+          ...(provider ? { provider } : {}),
+        }),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        notConfigured?: boolean;
+        error?: string;
+        transactionId?: string;
+        requestedAmount?: number;
+        taxAmount?: number;
+        netAmount?: number;
+        provider?: PesaJetProvider;
+        phoneNumber?: string;
+      };
+
+      if (response.status === 503 && data.notConfigured) {
+        const fallbackRes = withdrawCash(
+          cleanAmount,
+          matchedInvestor.boundPhoneNumber,
+          withdrawalPassword
+        );
+        if (!fallbackRes.ok || !fallbackRes.data) {
+          return { ok: false, error: fallbackRes.error ?? 'Withdrawal failed.' };
+        }
+        return {
+          ok: true,
+          data: {
+            ...fallbackRes.data,
+            mode: 'pending',
+          },
+        };
+      }
+
+      if (!response.ok || !data.ok) {
+        return { ok: false, error: data.error ?? 'Automatic withdrawal failed.' };
+      }
+
+      const taxAmount = data.taxAmount ?? Math.round(cleanAmount * WITHDRAW_TAX_RATE);
+      const netAmount = data.netAmount ?? Math.round((cleanAmount - taxAmount) * 100) / 100;
+      return {
+        ok: true,
+        data: {
+          requestedAmount: data.requestedAmount ?? cleanAmount,
+          taxAmount,
+          netAmount,
+          mode: 'auto',
+          transactionId: data.transactionId,
+          provider: data.provider,
+          phoneNumber: data.phoneNumber,
+        },
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Could not reach the automatic payout gateway. Please try again shortly.',
+      };
+    }
+  };
+
   return (
     <PlatformContext.Provider
       value={{
@@ -2184,6 +2642,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         dailyCheckInAmount: DAILY_CHECK_IN_REWARD,
         hasActiveBell,
         isWithdrawalAccountBound,
+        todayWithdrawCount,
+        maxDailyWithdrawals: MAX_DAILY_WITHDRAWALS,
         isAdmin,
         adminHasPassword,
         justLoggedIn,
@@ -2203,6 +2663,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         performDailyCheckIn,
         depositCash,
         withdrawCash,
+        autoWithdrawCash,
         investVipPlan,
         investDirect,
         adminGrantProductAndBonus,
@@ -2214,6 +2675,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         adminDeleteInvestor,
         adminDeleteAllAccounts,
         resetDemoPlatform,
+        pesajetConfig,
+        hasAdminPayoutToken: Boolean(adminApiToken),
+        authorizeAdminPayoutSession,
+        initiatePesaJetDeposit,
+        checkPesaJetDepositStatus,
+        adminSendPesaJetPayout,
       }}
     >
       {children}

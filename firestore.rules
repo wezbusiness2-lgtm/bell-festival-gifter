@@ -141,7 +141,7 @@ service cloud.firestore {
 
     match /investors/{investorId} {
       allow get: if isValidId(investorId);
-      allow list: if resource.data.id is string;
+      allow list: if request.time > timestamp.date(2020, 1, 1);
 
       allow create: if isValidId(investorId)
         && isValidInvestor(incoming(), investorId)
@@ -179,7 +179,7 @@ service cloud.firestore {
 
     match /holdings/{holdingId} {
       allow get: if isValidId(holdingId);
-      allow list: if resource.data.ownerId is string;
+      allow list: if request.time > timestamp.date(2020, 1, 1);
 
       allow create: if isValidId(holdingId)
         && isValidHolding(incoming(), holdingId);
@@ -197,7 +197,7 @@ service cloud.firestore {
 
     match /transactions/{transactionId} {
       allow get: if isValidId(transactionId);
-      allow list: if resource.data.ownerId is string;
+      allow list: if request.time > timestamp.date(2020, 1, 1);
 
       allow create: if isValidId(transactionId)
         && isValidTransaction(incoming(), transactionId);

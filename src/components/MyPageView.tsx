@@ -13,13 +13,16 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Loader2,
+  RefreshCw,
   ShieldCheck,
+  Smartphone,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
 import { HERO_IMAGE_URL } from '../data/funds';
-import { usePlatform } from '../context/PlatformContext';
+import { PesaJetCollectionInitResult, PesaJetProvider, usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 import {
   WITHDRAW_TAX_RATE,
@@ -85,11 +88,16 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     dailyCheckInAmount,
     hasActiveBell,
     isWithdrawalAccountBound,
+    todayWithdrawCount,
+    maxDailyWithdrawals,
     justLoggedIn,
     clearJustLoggedIn,
     performDailyCheckIn,
     depositCash,
-    withdrawCash,
+    autoWithdrawCash,
+    pesajetConfig,
+    initiatePesaJetDeposit,
+    checkPesaJetDepositStatus,
   } = usePlatform();
 
   const [bannerImgFailed, setBannerImgFailed] = useState(false);
@@ -107,6 +115,13 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
   // Deposit / Withdraw sheet state
   const [modalMode, setModalMode] = useState<'deposit' | 'withdraw' | null>(null);
+  const [depositChannelMode, setDepositChannelMode] = useState<'auto' | 'manual'>('auto');
+  const [autoProvider, setAutoProvider] = useState<'auto' | PesaJetProvider>('auto');
+  const [withdrawProvider, setWithdrawProvider] = useState<'auto' | PesaJetProvider>('auto');
+  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const [autoSubmitting, setAutoSubmitting] = useState(false);
+  const [activeAutoTx, setActiveAutoTx] = useState<PesaJetCollectionInitResult | null>(null);
+  const [autoStatusLabel, setAutoStatusLabel] = useState<string>('PENDING');
   const [amountInput, setAmountInput] = useState<number>(10000);
   const [methodOrDest, setMethodOrDest] = useState<string>(
     'MTN 0763369392 (AKERA ROGERS)'
@@ -132,8 +147,44 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
   const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
 
+  const pollPesaJetOnce = async (tx: PesaJetCollectionInitResult) => {
+    const statusRes = await checkPesaJetDepositStatus(tx.transactionId);
+    if (!statusRes.ok || !statusRes.data) return;
+    const nextStatus = statusRes.data.status;
+    setAutoStatusLabel(nextStatus);
+    if (nextStatus === 'COMPLETED') {
+      setActionError(null);
+      setActionSuccess(
+        `Payment confirmed! ${formatCurrency(tx.amount)} has been added to your Account Balance.`
+      );
+      setActiveAutoTx(null);
+    } else if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
+      setActionSuccess(null);
+      setActionError(
+        statusRes.data.failureReason ||
+          `Mobile Money payment ${nextStatus.toLowerCase()}. Please try again.`
+      );
+      setActiveAutoTx(null);
+    }
+  };
+
+  useEffect(() => {
+    if (modalMode !== 'deposit' || !activeAutoTx) return;
+    const timer = window.setInterval(() => {
+      void pollPesaJetOnce(activeAutoTx);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [modalMode, activeAutoTx]);
+
   const openModal = (type: 'deposit' | 'withdraw') => {
     setModalMode(type);
+    setDepositChannelMode(pesajetConfig.loaded && !pesajetConfig.configured ? 'manual' : 'auto');
+    setAutoProvider('auto');
+    setWithdrawProvider('auto');
+    setWithdrawSubmitting(false);
+    setAutoSubmitting(false);
+    setActiveAutoTx(null);
+    setAutoStatusLabel('PENDING');
     setAmountInput(type === 'deposit' ? 10000 : 5000);
     setMethodOrDest(
       type === 'deposit'
@@ -161,12 +212,33 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     }, 2000);
   };
 
-  const handleConfirmAction = (e: React.FormEvent) => {
+  const handleConfirmAction = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionError(null);
     setActionSuccess(null);
 
     if (modalMode === 'deposit') {
+      if (depositChannelMode === 'auto') {
+        if (activeAutoTx || autoSubmitting) return;
+        setAutoSubmitting(true);
+        const res = await initiatePesaJetDeposit(
+          amountInput,
+          senderPhone,
+          autoProvider === 'auto' ? undefined : autoProvider
+        );
+        setAutoSubmitting(false);
+        if (!res.ok || !res.data) {
+          setActionError(res.error ?? 'Could not send Mobile Money prompt.');
+          return;
+        }
+        setActiveAutoTx(res.data);
+        setAutoStatusLabel(res.data.status);
+        setActionSuccess(
+          `Prompt sent to ${res.data.phoneNumber} (${res.data.provider.toUpperCase()}). Enter your Mobile Money PIN on your phone to approve ${formatCurrency(res.data.amount)}.`
+        );
+        return;
+      }
+
       const res = depositCash(
         amountInput,
         methodOrDest,
@@ -182,17 +254,30 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
       );
       setTimeout(() => setModalMode(null), 1400);
     } else if (modalMode === 'withdraw') {
-      const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
-      if (!res.ok) {
+      if (withdrawSubmitting) return;
+      setWithdrawSubmitting(true);
+      const res = await autoWithdrawCash(
+        amountInput,
+        withdrawPasswordInput,
+        withdrawProvider === 'auto' ? undefined : withdrawProvider
+      );
+      setWithdrawSubmitting(false);
+      if (!res.ok || !res.data) {
         setActionError(res.error ?? 'Withdrawal failed.');
         return;
       }
-      const tax = res.data?.taxAmount ?? withdrawTaxAmount;
-      const net = res.data?.netAmount ?? withdrawNetAmount;
-      setActionSuccess(
-        `Withdrawal of ${formatCurrency(amountInput)} submitted (15% tax: ${formatCurrency(tax)}, net payout: ${formatCurrency(net)}). Pending Admin approval.`
-      );
-      setTimeout(() => setModalMode(null), 1400);
+      const tax = res.data.taxAmount;
+      const net = res.data.netAmount;
+      if (res.data.mode === 'auto') {
+        setActionSuccess(
+          `Automatic payout sent! ${formatCurrency(net)} dispatched via ${(res.data.provider ?? 'mobile money').toUpperCase()} to ${res.data.phoneNumber ?? methodOrDest} (15% tax: ${formatCurrency(tax)}).`
+        );
+      } else {
+        setActionSuccess(
+          `Withdrawal of ${formatCurrency(amountInput)} queued (15% tax: ${formatCurrency(tax)}, net payout: ${formatCurrency(net)}). Pending Admin payout because automatic gateway keys are not yet configured.`
+        );
+      }
+      setTimeout(() => setModalMode(null), 1800);
     }
   };
 
@@ -862,33 +947,40 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               {modalMode === 'withdraw' && (
                 <div
                   className={`rounded-xl border p-3.5 flex items-start gap-2.5 ${
-                    withdrawalWindow.isOpen
+                    todayWithdrawCount < maxDailyWithdrawals
                       ? 'bg-[#ECFDF5] border-[#A7F3D0]'
                       : 'bg-[#FEF2F2] border-[#FECACA]'
                   }`}
                 >
                   <Clock
                     className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      withdrawalWindow.isOpen ? 'text-[#059669]' : 'text-[#B91C1C]'
+                      todayWithdrawCount < maxDailyWithdrawals ? 'text-[#059669]' : 'text-[#B91C1C]'
                     }`}
                     aria-hidden="true"
                   />
                   <div className="space-y-0.5">
                     <p
                       className={`text-xs font-bold ${
-                        withdrawalWindow.isOpen ? 'text-[#065F46]' : 'text-[#991B1B]'
+                        todayWithdrawCount < maxDailyWithdrawals
+                          ? 'text-[#065F46]'
+                          : 'text-[#991B1B]'
                       }`}
                     >
-                      Withdrawal Hours: {withdrawalWindow.windowLabel}{' '}
-                      ({withdrawalWindow.isOpen ? 'Open Now' : 'Closed'})
+                      24-Hour Automatic Withdrawals ·{' '}
+                      {todayWithdrawCount < maxDailyWithdrawals
+                        ? `${maxDailyWithdrawals - todayWithdrawCount} of ${maxDailyWithdrawals} left today`
+                        : 'Daily Limit Reached (2/2 Used)'}
                     </p>
                     <p
                       className={`text-[11px] leading-relaxed ${
-                        withdrawalWindow.isOpen ? 'text-[#065F46]/90' : 'text-[#991B1B]/90'
+                        todayWithdrawCount < maxDailyWithdrawals
+                          ? 'text-[#065F46]/90'
+                          : 'text-[#991B1B]/90'
                       }`}
                     >
-                      Current local time: {withdrawalWindow.currentTimeLabel}. 15% tax applies to all
-                      withdrawals, and Admin approval is required before payout.
+                      Current Uganda time: {withdrawalWindow.currentTimeLabel}. Withdrawals run
+                      automatically 24 hours a day (max {maxDailyWithdrawals} per day, resets 00:00
+                      EAT). 15% tax applies.
                     </p>
                   </div>
                 </div>
@@ -956,7 +1048,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     </span>
                   </div>
                   <div className="flex items-center justify-between pt-1.5 border-t border-[#E2E8F0] font-bold text-[#0F172A]">
-                    <span>Net Payout After Approval</span>
+                    <span>Instant Net Payout</span>
                     <span className="font-mono text-[#059669] tabular-nums">
                       {formatCurrency(withdrawNetAmount)}
                     </span>
@@ -965,15 +1057,171 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               )}
 
               <div>
+                {modalMode === 'deposit' && (
+                  <div className="grid grid-cols-2 gap-2 mb-4 p-1 bg-[#F1F5F9] rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDepositChannelMode('auto');
+                        setActionError(null);
+                        setActionSuccess(null);
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        depositChannelMode === 'auto'
+                          ? 'bg-white text-[#0F172A] shadow-xs'
+                          : 'text-[#64748B] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      Auto Mobile Money
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDepositChannelMode('manual');
+                        setActiveAutoTx(null);
+                        setActionError(null);
+                        setActionSuccess(null);
+                      }}
+                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        depositChannelMode === 'manual'
+                          ? 'bg-white text-[#0F172A] shadow-xs'
+                          : 'text-[#64748B] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      Manual MoMo Transfer
+                    </button>
+                  </div>
+                )}
+
                 <label
                   htmlFor={modalMode === 'deposit' ? undefined : 'wallet-dest'}
                   className="block text-xs font-medium text-[#0F172A] mb-1.5"
                 >
                   {modalMode === 'deposit'
-                    ? 'Select Deposit Number (Send Money To)'
+                    ? depositChannelMode === 'auto'
+                      ? 'Instant Mobile Money Prompt (PesaJet)'
+                      : 'Select Deposit Number (Send Money To)'
                     : 'Destination Phone / Account'}
                 </label>
-                {modalMode === 'deposit' ? (
+                {modalMode === 'deposit' && depositChannelMode === 'auto' ? (
+                  <div className="space-y-3.5">
+                    {pesajetConfig.loaded && !pesajetConfig.configured && (
+                      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E] space-y-1.5">
+                        <p className="font-bold">Gateway Keys Pending Setup</p>
+                        <p>
+                          Automatic Mobile Money is waiting for PesaJet keys (`PESAJET_API_KEY`) on
+                          the server. You can switch to Manual MoMo Transfer right now.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setDepositChannelMode('manual')}
+                          className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                        >
+                          Switch to Manual MoMo Transfer
+                        </button>
+                      </div>
+                    )}
+
+                    <div>
+                      <span className="block text-xs font-medium text-[#0F172A] mb-1.5">
+                        Mobile Money Network
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'auto', label: 'Auto-Detect' },
+                            { id: 'mtn', label: 'MTN MoMo' },
+                            { id: 'airtel', label: 'Airtel Money' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={Boolean(activeAutoTx)}
+                            onClick={() => setAutoProvider(opt.id)}
+                            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                              autoProvider === opt.id
+                                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                                : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="deposit-auto-phone"
+                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                      >
+                        Your Mobile Money Phone Number
+                      </label>
+                      <div className="relative">
+                        <Smartphone
+                          className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="deposit-auto-phone"
+                          type="tel"
+                          required
+                          disabled={Boolean(activeAutoTx)}
+                          value={senderPhone}
+                          onChange={(e) => setSenderPhone(e.target.value)}
+                          placeholder="e.g., 0772123456 or 0701123456"
+                          className="w-full pl-10 pr-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    {activeAutoTx && (
+                      <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-xs font-bold text-[#1E3A8A]">
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            Waiting for PIN confirmation ({autoStatusLabel})
+                          </span>
+                          <span className="font-mono text-[11px] font-bold text-[#2563EB]">
+                            {activeAutoTx.provider.toUpperCase()}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#1E40AF] leading-relaxed">
+                          Check your phone ({activeAutoTx.phoneNumber}) and enter your Mobile Money
+                          PIN to approve {formatCurrency(activeAutoTx.amount)}. Your wallet updates
+                          automatically once confirmed.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void pollPesaJetOnce(activeAutoTx)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#BFDBFE] text-xs font-semibold text-[#1E3A8A] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            Check Status Now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveAutoTx(null);
+                              setActionSuccess(null);
+                              setActionError(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:text-[#0F172A] cursor-pointer"
+                          >
+                            Cancel / Try Another
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-[#64748B] leading-relaxed">
+                      Receive an instant MTN or Airtel Mobile Money prompt directly on your phone.
+                      As soon as you enter your PIN, your Account Balance credits automatically.
+                    </p>
+                  </div>
+                ) : modalMode === 'deposit' ? (
                   <div className="space-y-2.5">
                     {DEPOSIT_CHANNELS.map((channel) => {
                       const channelValue = `${channel.network} ${channel.number} (${channel.accountName})`;
@@ -1126,6 +1374,35 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     />
 
                     <div>
+                      <span className="block text-xs font-medium text-[#0F172A] mb-1.5">
+                        Payout Mobile Money Network
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'auto', label: 'Auto-Detect' },
+                            { id: 'mtn', label: 'MTN MoMo' },
+                            { id: 'airtel', label: 'Airtel Money' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={withdrawSubmitting}
+                            onClick={() => setWithdrawProvider(opt.id)}
+                            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                              withdrawProvider === opt.id
+                                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
+                                : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
                       <label
                         htmlFor="wallet-withdraw-password"
                         className="block text-xs font-medium text-[#0F172A] mb-1.5"
@@ -1138,7 +1415,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                           type={showWithdrawPassword ? 'text' : 'password'}
                           required
                           minLength={4}
-                          disabled={!isWithdrawalAccountBound}
+                          disabled={!isWithdrawalAccountBound || withdrawSubmitting}
                           value={withdrawPasswordInput}
                           onChange={(e) => setWithdrawPasswordInput(e.target.value)}
                           placeholder={
@@ -1191,33 +1468,53 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               <button
                 type="submit"
                 disabled={
-                  modalMode === 'withdraw' &&
-                  (!hasActiveBell ||
-                    !withdrawalWindow.isOpen ||
-                    Boolean(activeInvestor.withdrawFrozen) ||
-                    !isWithdrawalAccountBound)
+                  (modalMode === 'deposit' &&
+                    depositChannelMode === 'auto' &&
+                    (autoSubmitting ||
+                      Boolean(activeAutoTx) ||
+                      (pesajetConfig.loaded && !pesajetConfig.configured))) ||
+                  (modalMode === 'withdraw' &&
+                    (withdrawSubmitting ||
+                      !hasActiveBell ||
+                      Boolean(activeInvestor.withdrawFrozen) ||
+                      !isWithdrawalAccountBound ||
+                      todayWithdrawCount >= maxDailyWithdrawals))
                 }
                 className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] ${
-                  modalMode === 'withdraw' &&
-                  (!hasActiveBell ||
-                    !withdrawalWindow.isOpen ||
-                    Boolean(activeInvestor.withdrawFrozen) ||
-                    !isWithdrawalAccountBound)
+                  (modalMode === 'deposit' &&
+                    depositChannelMode === 'auto' &&
+                    (autoSubmitting ||
+                      Boolean(activeAutoTx) ||
+                      (pesajetConfig.loaded && !pesajetConfig.configured))) ||
+                  (modalMode === 'withdraw' &&
+                    (withdrawSubmitting ||
+                      !hasActiveBell ||
+                      Boolean(activeInvestor.withdrawFrozen) ||
+                      !isWithdrawalAccountBound ||
+                      todayWithdrawCount >= maxDailyWithdrawals))
                     ? 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
                     : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer'
                 }`}
               >
                 {modalMode === 'deposit'
-                  ? `Submit Deposit for Approval (${formatCurrency(amountInput)})`
+                  ? depositChannelMode === 'auto'
+                    ? autoSubmitting
+                      ? 'Sending Mobile Money Prompt...'
+                      : activeAutoTx
+                      ? 'Waiting for Phone Confirmation...'
+                      : `Pay Instantly via Mobile Money (${formatCurrency(amountInput)})`
+                    : `Submit Deposit for Approval (${formatCurrency(amountInput)})`
+                  : withdrawSubmitting
+                  ? 'Sending Automatic Payout...'
                   : activeInvestor.withdrawFrozen
                   ? 'Withdrawals Frozen on Account'
                   : !isWithdrawalAccountBound
                   ? 'Bind Account in My account First'
                   : !hasActiveBell
                   ? 'Withdrawal Locked (Active Bell Required)'
-                  : !withdrawalWindow.isOpen
-                  ? `Withdrawals Open ${withdrawalWindow.windowLabel}`
-                  : `Submit Withdrawal (${formatCurrency(withdrawNetAmount)} Net)`}
+                  : todayWithdrawCount >= maxDailyWithdrawals
+                  ? `Daily Limit Reached (${maxDailyWithdrawals}/${maxDailyWithdrawals} Today)`
+                  : `Withdraw Instantly (${formatCurrency(withdrawNetAmount)} Net)`}
               </button>
             </form>
           </div>

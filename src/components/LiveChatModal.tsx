@@ -37,8 +37,8 @@ function getSupportReply(
   const lower = query.toLowerCase();
   if (lower.includes('withdraw')) {
     return hasActiveBell
-      ? `Your account (@${investor.username}) has an active Bell (VIP plan). Withdrawals are open daily from 9:00 AM – 8:30 PM (minimum UGX 5,000), carry a 15% withdrawal tax, and require Admin approval.`
-      : `Withdrawals require an active Bell (active VIP plan) and are processed between 9:00 AM – 8:30 PM from UGX 5,000 (15% tax applies, subject to Admin approval).`;
+      ? `Your account (@${investor.username}) has an active Bell (VIP plan). Withdrawals are automatic 24 hours a day (minimum UGX 5,000, max 2 withdrawals per day), with a 15% withdrawal tax.`
+      : `Withdrawals require an active Bell (active VIP plan) and are automatic 24 hours a day from UGX 5,000 (maximum 2 withdrawals per day, 15% tax applies).`;
   }
   if (lower.includes('deposit')) {
     return `Minimum deposit is UGX 10,000. Send funds via MTN 0763369392 (AKERA ROGERS) or AIRTEL 0749494576 (LANGOL DENISH OMONDI) inside the Deposit sheet, enter your sender phone number and Transaction ID, and wait for Admin approval.`;
