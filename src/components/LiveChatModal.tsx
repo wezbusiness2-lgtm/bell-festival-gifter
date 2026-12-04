@@ -47,7 +47,7 @@ function getSupportReply(
     return `VIP plans start at UGX 10,000 and pay 25% daily over a 90-day cycle. Active plans appear in My Bell on My page with their purchase date and day counter.`;
   }
   if (lower.includes('check') || lower.includes('bonus')) {
-    return `Daily Check-In grants +UGX 300 once per day on My page, and newly registered accounts receive a UGX 3,000 Registration Bonus.`;
+    return `Daily Check-In grants +UGX 300 once per day on My page, and newly registered accounts receive a UGX 3,000 Registration Bonus (cannot be used to top up plan purchases or generate referral bonuses).`;
   }
   return `Support ticket logged for @${investor.username} (${investor.phoneNumber}). Our customer care desk has received your message and will follow up shortly.`;
 }

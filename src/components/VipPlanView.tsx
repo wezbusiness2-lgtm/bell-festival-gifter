@@ -16,7 +16,13 @@ interface PurchasePromptState {
 }
 
 export function VipPlanView({ onNavigate }: VipPlanViewProps) {
-  const { vipPlans, activeInvestor, investVipPlan } = usePlatform();
+  const {
+    vipPlans,
+    activeInvestor,
+    planPurchasableBalance,
+    unspentRegistrationBonus,
+    investVipPlan,
+  } = usePlatform();
   const [vipImgFailed, setVipImgFailed] = useState(false);
   const [purchasePrompt, setPurchasePrompt] = useState<PurchasePromptState | null>(null);
   const purchaseTimerRef = useRef<number | null>(null);
@@ -75,90 +81,95 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="text-left sm:text-right bg-[#EFF6FF] border border-[#93C5FD] rounded-xl px-4 py-2">
-            <span className="text-xs text-[#1E40AF] font-medium">Account Balance</span>
+          <div className="text-left sm:text-right bg-[#EFF6FF] border border-[#93C5FD] rounded-xl px-4 py-2.5">
+            <span className="text-xs text-[#1E40AF] font-medium">Available for Plans</span>
             <p className="font-mono text-lg font-bold text-[#1E3A8A] tabular-nums">
-              {formatCurrency(activeInvestor.cashBalance)}
+              {formatCurrency(planPurchasableBalance)}
             </p>
+            {unspentRegistrationBonus > 0 && (
+              <p className="text-[11px] text-[#475569] mt-0.5">
+                Wallet: {formatCurrency(activeInvestor.cashBalance)} (Excludes{' '}
+                {formatCurrency(unspentRegistrationBonus)} reg. bonus)
+              </p>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
         {vipPlans.map((plan) => (
           <article
             key={plan.id}
-            className="bg-white border border-[#93C5FD] rounded-2xl overflow-hidden shadow-xs flex flex-col justify-between"
+            className="bg-white border border-[#93C5FD] rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3"
           >
             <div>
-              <div className="relative aspect-square w-full overflow-hidden bg-[#F8FAFC] border-b border-[#E2E8F0]">
-                {!vipImgFailed ? (
-                  <img
-                    src={VIP_PLAN_IMAGE_URL}
-                    alt={`${plan.tierLabel} · ${plan.name} Bell Festival festive edition`}
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                    onError={() => setVipImgFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E] p-4 text-center">
-                    <Bell className="w-8 h-8" aria-hidden="true" />
-                    <p className="text-xs font-bold">{plan.tierLabel} · {plan.name}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="p-6 pb-0">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono font-semibold text-[#2563EB]">
-                    {plan.tierLabel}
-                  </span>
-                  <span className="font-mono text-[#64748B]">
-                    {plan.dailyYieldPercent}% Daily · {plan.durationDays} Days
-                  </span>
+              <div className="flex items-center gap-3">
+                <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-[#EFF6FF] border border-[#BFDBFE] shrink-0">
+                  {!vipImgFailed ? (
+                    <img
+                      src={VIP_PLAN_IMAGE_URL}
+                      alt={`${plan.tierLabel} · ${plan.name} Bell Festival festive edition`}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      onError={() => setVipImgFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E]">
+                      <Bell className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
 
-                <h2 className="font-display text-2xl font-semibold text-[#0F172A] mt-2">
-                  {plan.name}
-                </h2>
-                <p className="mt-2 text-xs leading-relaxed text-[#64748B]">
-                  {plan.description}
-                </p>
-
-                <dl className="mt-5 pt-4 border-t border-[#E2E8F0] space-y-2.5 text-sm">
-                  <div className="flex justify-between">
-                    <dt className="text-[#64748B]">Plan Investment</dt>
-                    <dd className="font-mono font-bold text-[#0F172A] tabular-nums">
-                      {formatCurrency(plan.price)}
-                    </dd>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono font-bold text-[#2563EB]">
+                      {plan.tierLabel}
+                    </span>
+                    <span className="font-mono text-[#64748B] truncate">
+                      {plan.dailyYieldPercent}%/d · {plan.durationDays}d
+                    </span>
                   </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[#64748B]">Daily Earnings (25%)</dt>
-                    <dd className="font-mono font-semibold text-[#059669] tabular-nums">
-                      +{formatCurrency(plan.dailyEarnings)} / day
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[#64748B]">90-Day Total Return</dt>
-                    <dd className="font-mono font-semibold text-[#0F172A] tabular-nums">
-                      {formatCurrency(plan.totalReturn)}
-                    </dd>
-                  </div>
-                </dl>
+                  <h2 className="font-display text-lg font-bold text-[#0F172A] leading-tight truncate mt-0.5">
+                    {plan.name}
+                  </h2>
+                </div>
               </div>
+
+              <p className="mt-2 text-[11px] leading-snug text-[#64748B] line-clamp-2">
+                {plan.description}
+              </p>
+
+              <dl className="mt-3 pt-2.5 border-t border-[#E2E8F0] space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">Investment</dt>
+                  <dd className="font-mono font-bold text-[#0F172A] tabular-nums">
+                    {formatCurrency(plan.price)}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">Daily (25%)</dt>
+                  <dd className="font-mono font-semibold text-[#059669] tabular-nums">
+                    +{formatCurrency(plan.dailyEarnings)}/day
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[#64748B]">90-Day Return</dt>
+                  <dd className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                    {formatCurrency(plan.totalReturn)}
+                  </dd>
+                </div>
+              </dl>
             </div>
 
-            <div className="p-6 pt-4 mt-6 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                disabled={Boolean(purchasePrompt)}
-                onClick={() => handleInvestVip(plan)}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
-              >
-                Invest {formatCurrency(plan.price)}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={Boolean(purchasePrompt)}
+              onClick={() => handleInvestVip(plan)}
+              className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              Invest {formatCurrency(plan.price)}
+            </button>
           </article>
         ))}
       </div>

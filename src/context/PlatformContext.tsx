@@ -142,6 +142,8 @@ interface PlatformContextValue {
   canCheckInToday: boolean;
   dailyCheckInAmount: number;
   hasActiveBell: boolean;
+  planPurchasableBalance: number;
+  unspentRegistrationBonus: number;
   isWithdrawalAccountBound: boolean;
   todayWithdrawCount: number;
   maxDailyWithdrawals: number;
@@ -409,6 +411,45 @@ function settleUgandaDailyIncome(
   };
 }
 
+function getUnspentRegistrationBonus(
+  transactions: LedgerTransaction[],
+  investorId: string,
+  currentCashBalance: number
+): number {
+  const ordered = transactions
+    .filter(
+      (tx) =>
+        tx.ownerId === investorId &&
+        tx.status !== 'rejected' &&
+        !(tx.type === 'deposit' && tx.status === 'pending')
+    )
+    .slice()
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+  let runningBalance = 0;
+  let regRemaining = 0;
+
+  for (const tx of ordered) {
+    runningBalance = Math.max(0, runningBalance + tx.signedDelta);
+    if (tx.title.startsWith('Registration Bonus')) {
+      regRemaining += tx.amount;
+    } else {
+      regRemaining = Math.min(regRemaining, runningBalance);
+    }
+  }
+
+  return Math.max(0, Math.min(currentCashBalance, Math.round(regRemaining * 100) / 100));
+}
+
+function getPlanPurchasableBalance(
+  transactions: LedgerTransaction[],
+  investorId: string,
+  currentCashBalance: number
+): number {
+  const unspentReg = getUnspentRegistrationBonus(transactions, investorId, currentCashBalance);
+  return Math.max(0, Math.round((currentCashBalance - unspentReg) * 100) / 100);
+}
+
 function getCommissionableInvestmentAmount(
   transactions: LedgerTransaction[],
   investorId: string,
@@ -430,7 +471,12 @@ function getCommissionableInvestmentAmount(
   }
 
   const ordered = transactions
-    .filter((tx) => tx.ownerId === investorId && tx.status !== 'rejected')
+    .filter(
+      (tx) =>
+        tx.ownerId === investorId &&
+        tx.status !== 'rejected' &&
+        !(tx.type === 'deposit' && tx.status === 'pending')
+    )
     .slice()
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
@@ -445,7 +491,7 @@ function getCommissionableInvestmentAmount(
       const usedFromReg = Math.max(0, tx.amount - nonRegAvail);
       regRemaining = Math.max(0, regRemaining - usedFromReg);
     }
-    runningBalance += tx.signedDelta;
+    runningBalance = Math.max(0, runningBalance + tx.signedDelta);
   }
 
   const nonRegAvailableNow = Math.max(0, currentCashBalance - regRemaining);
@@ -840,6 +886,29 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const hasActiveBell = useMemo(
     () => activeHoldings.some((h) => h.originType === 'vip_plan'),
     [activeHoldings]
+  );
+
+  const unspentRegistrationBonus = useMemo(
+    () =>
+      matchedInvestor
+        ? getUnspentRegistrationBonus(
+            state.transactions,
+            matchedInvestor.id,
+            matchedInvestor.cashBalance
+          )
+        : 0,
+    [state.transactions, matchedInvestor]
+  );
+
+  const planPurchasableBalance = useMemo(
+    () =>
+      matchedInvestor
+        ? Math.max(
+            0,
+            Math.round((matchedInvestor.cashBalance - unspentRegistrationBonus) * 100) / 100
+          )
+        : 0,
+    [matchedInvestor, unspentRegistrationBonus]
   );
 
   const isWithdrawalAccountBound = Boolean(
@@ -1447,12 +1516,36 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const plan = VIP_PLANS.find((p) => p.id === planId);
     if (!plan) return { ok: false, error: 'Selected VIP plan was not found.' };
 
-    if (plan.price > matchedInvestor.cashBalance) {
+    const unspentReg = getUnspentRegistrationBonus(
+      stateRef.current.transactions,
+      matchedInvestor.id,
+      matchedInvestor.cashBalance
+    );
+    const purchasableBalance = Math.max(
+      0,
+      Math.round((matchedInvestor.cashBalance - unspentReg) * 100) / 100
+    );
+
+    if (plan.price > purchasableBalance) {
+      const shortfall = Math.round(plan.price - purchasableBalance);
       return {
         ok: false,
-        error: `Insufficient balance for ${plan.tierLabel}. Deposit at least ${
-          'UGX ' + Math.round(plan.price - matchedInvestor.cashBalance).toLocaleString('en-US')
-        } more.`,
+        error:
+          unspentReg > 0 && plan.price <= matchedInvestor.cashBalance
+            ? `Registration bonus (UGX ${Math.round(unspentReg).toLocaleString(
+                'en-US'
+              )}) cannot be used as a top-up to purchase ${plan.tierLabel}. Deposit at least UGX ${shortfall.toLocaleString(
+                'en-US'
+              )} more.`
+            : `Insufficient deposit/earned balance for ${plan.tierLabel}. Deposit at least UGX ${shortfall.toLocaleString(
+                'en-US'
+              )} more.${
+                unspentReg > 0
+                  ? ` (Registration bonus of UGX ${Math.round(unspentReg).toLocaleString(
+                      'en-US'
+                    )} cannot be used to purchase plans.)`
+                  : ''
+              }`,
       };
     }
 
@@ -1572,10 +1665,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     }
 
     const cleanAmount = Math.round(amount * 100) / 100;
-    if (cleanAmount > matchedInvestor.cashBalance) {
+    const purchasableBalance = getPlanPurchasableBalance(
+      stateRef.current.transactions,
+      matchedInvestor.id,
+      matchedInvestor.cashBalance
+    );
+    if (cleanAmount > purchasableBalance) {
       return {
         ok: false,
-        error: 'Insufficient available balance. Use Deposit on My page first.',
+        error:
+          'Insufficient deposit/earned balance. Registration bonus cannot be used as a top-up to purchase plans.',
       };
     }
 
@@ -2689,6 +2788,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         canCheckInToday,
         dailyCheckInAmount: DAILY_CHECK_IN_REWARD,
         hasActiveBell,
+        planPurchasableBalance,
+        unspentRegistrationBonus,
         isWithdrawalAccountBound,
         todayWithdrawCount,
         maxDailyWithdrawals: MAX_DAILY_WITHDRAWALS,
