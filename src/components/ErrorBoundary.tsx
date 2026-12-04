@@ -28,8 +28,8 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F3F6FB] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-6 shadow-xs space-y-4">
+        <div className="min-h-screen bg-[#E6F0FF] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-[#BFDBFE] rounded-2xl p-6 shadow-xs space-y-4">
             <h1 className="font-display text-2xl font-semibold text-[#0F172A]">
               Unable to connect
             </h1>
@@ -43,7 +43,7 @@ export class ErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#0F172A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
             >
               Reload Application
             </button>

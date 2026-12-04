@@ -52,16 +52,16 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
     <div className="w-full">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <div>
-          <span className="text-xs text-[#5C626B]">
+          <span className="text-xs text-[#475569]">
             Year {activePoint.year} Projected Value
           </span>
-          <p className="font-mono text-lg font-semibold text-[#14171A] tabular-nums">
+          <p className="font-mono text-lg font-semibold text-[#0F172A] tabular-nums">
             {formatCurrency(activePoint.projectedValue)}
           </p>
         </div>
         <div className="text-right">
-          <span className="text-xs text-[#5C626B]">Est. Compound Gain</span>
-          <p className="font-mono text-sm font-medium text-[#064E3B] tabular-nums">
+          <span className="text-xs text-[#475569]">Est. Compound Gain</span>
+          <p className="font-mono text-sm font-medium text-[#1D4ED8] tabular-nums">
             +{formatCurrency(activePoint.accruedYield)}
           </p>
         </div>
@@ -76,8 +76,8 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
       >
         <defs>
           <linearGradient id="bfg-yield-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#064E3B" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#064E3B" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="#2563EB" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#2563EB" stopOpacity="0.01" />
           </linearGradient>
         </defs>
 
@@ -91,14 +91,14 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="#E5E2DC"
+                stroke="#BFDBFE"
                 strokeWidth="1"
               />
               <text
                 x={padLeft - 8}
                 y={y + 3}
                 textAnchor="end"
-                className="fill-[#5C626B] text-[10px] font-mono tabular-nums"
+                className="fill-[#475569] text-[10px] font-mono tabular-nums"
               >
                 {tick >= 1000000
                   ? `${(tick / 1000000).toFixed(1)}M`
@@ -127,7 +127,7 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
         <path
           d={linePath}
           fill="none"
-          stroke="#064E3B"
+          stroke="#2563EB"
           strokeWidth="2.25"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -147,7 +147,7 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
                   x={cx}
                   y={height - 8}
                   textAnchor="middle"
-                  className="fill-[#5C626B] text-[10px] font-mono tabular-nums"
+                  className="fill-[#475569] text-[10px] font-mono tabular-nums"
                 >
                   Y{pt.year}
                 </text>
@@ -157,8 +157,8 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
                 cx={cx}
                 cy={cy}
                 r={isSelected ? 4.5 : 2.5}
-                fill={isSelected ? '#064E3B' : '#FAF9F6'}
-                stroke="#064E3B"
+                fill={isSelected ? '#2563EB' : '#EFF6FF'}
+                stroke="#2563EB"
                 strokeWidth="1.75"
               />
 
@@ -178,9 +178,9 @@ export function YieldChart({ principal, apyPercent, years, compact = false }: Yi
         })}
       </svg>
 
-      <div className="mt-2 flex items-center gap-5 text-[11px] text-[#5C626B]">
+      <div className="mt-2 flex items-center gap-5 text-[11px] text-[#475569]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block w-3 h-[2px] bg-[#064E3B]" aria-hidden="true" />
+          <span className="inline-block w-3 h-[2px] bg-[#2563EB]" aria-hidden="true" />
           Compounded Value
         </span>
         <span className="inline-flex items-center gap-1.5">

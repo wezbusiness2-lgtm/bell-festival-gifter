@@ -183,8 +183,8 @@ export function InvestorRegister({
                   }}
                   className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     mode === 'login'
-                      ? 'bg-white text-[#14171A] shadow-xs'
-                      : 'text-[#5C626B] hover:text-[#14171A]'
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Log In
@@ -197,8 +197,8 @@ export function InvestorRegister({
                   }}
                   className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     mode === 'register'
-                      ? 'bg-white text-[#14171A] shadow-xs'
-                      : 'text-[#5C626B] hover:text-[#14171A]'
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Register
@@ -212,8 +212,8 @@ export function InvestorRegister({
                   }}
                   className={`px-4 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     mode === 'reset'
-                      ? 'bg-white text-[#14171A] shadow-xs'
-                      : 'text-[#5C626B] hover:text-[#14171A]'
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
                   }`}
                 >
                   Reset Password
@@ -264,7 +264,7 @@ export function InvestorRegister({
                 <div>
                   <label
                     htmlFor="login-phone"
-                    className="block text-xs font-medium text-[#14171A] mb-1.5"
+                    className="block text-xs font-medium text-[#0F172A] mb-1.5"
                   >
                     Phone Number
                   </label>
@@ -284,7 +284,7 @@ export function InvestorRegister({
                   <div className="flex items-center justify-between mb-1.5">
                     <label
                       htmlFor="login-password"
-                      className="block text-xs font-medium text-[#14171A]"
+                      className="block text-xs font-medium text-[#0F172A]"
                     >
                       Password
                     </label>
@@ -316,7 +316,7 @@ export function InvestorRegister({
                       type="button"
                       onClick={() => setShowLoginPassword((p) => !p)}
                       aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C626B] hover:text-[#14171A] cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#475569] hover:text-[#0F172A] cursor-pointer"
                     >
                       {showLoginPassword ? (
                         <EyeOff className="w-4 h-4" />
@@ -395,7 +395,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reset-phone"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Registered Phone Number
                     </label>
@@ -426,7 +426,7 @@ export function InvestorRegister({
                     <div>
                       <label
                         htmlFor="reset-new-password"
-                        className="block text-xs font-medium text-[#14171A] mb-1.5"
+                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
                       >
                         New Password
                       </label>
@@ -445,7 +445,7 @@ export function InvestorRegister({
                           type="button"
                           onClick={() => setShowNewPassword((p) => !p)}
                           aria-label={showNewPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C626B] hover:text-[#14171A] cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#475569] hover:text-[#0F172A] cursor-pointer"
                         >
                           {showNewPassword ? (
                             <EyeOff className="w-4 h-4" />
@@ -459,7 +459,7 @@ export function InvestorRegister({
                     <div>
                       <label
                         htmlFor="reset-verify-password"
-                        className="block text-xs font-medium text-[#14171A] mb-1.5"
+                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
                       >
                         Verify New Password
                       </label>
@@ -478,7 +478,7 @@ export function InvestorRegister({
                           type="button"
                           onClick={() => setShowVerifyNewPassword((p) => !p)}
                           aria-label={showVerifyNewPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C626B] hover:text-[#14171A] cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#475569] hover:text-[#0F172A] cursor-pointer"
                         >
                           {showVerifyNewPassword ? (
                             <EyeOff className="w-4 h-4" />
@@ -534,7 +534,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-username"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Username <span className="text-[#B45309]">*</span>
                     </label>
@@ -548,7 +548,7 @@ export function InvestorRegister({
                       placeholder="e.g. clara_bell"
                       className="w-full px-3.5 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
-                    <p className="mt-1 text-[11px] text-[#5C626B]">
+                    <p className="mt-1 text-[11px] text-[#475569]">
                       3–32 characters (letters, numbers, dot, underscore)
                     </p>
                   </div>
@@ -556,7 +556,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-phone"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Phone Number <span className="text-[#B45309]">*</span>
                     </label>
@@ -570,7 +570,7 @@ export function InvestorRegister({
                       placeholder="e.g. 0772 000 000"
                       className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
-                    <p className="mt-1 text-[11px] text-[#5C626B]">
+                    <p className="mt-1 text-[11px] text-[#475569]">
                       Used for log in &amp; automatic password recovery
                     </p>
                   </div>
@@ -580,9 +580,9 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-email"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
-                      Email <span className="text-[#5C626B] font-normal">(Optional)</span>
+                      Email <span className="text-[#475569] font-normal">(Optional)</span>
                     </label>
                     <input
                       id="reg-email"
@@ -598,7 +598,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-referral"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Referral Code <span className="text-[#B45309]">*</span>
                     </label>
@@ -611,7 +611,7 @@ export function InvestorRegister({
                       placeholder={DEFAULT_PLATFORM_REFERRAL_CODE}
                       className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
-                    <p className="mt-1 text-[11px] text-[#5C626B]">
+                    <p className="mt-1 text-[11px] text-[#475569]">
                       {matchedSponsor
                         ? `Sponsor: ${matchedSponsor.name} (${matchedSponsor.myReferralCode})`
                         : 'Compulsory · Auto-filled from invite link or official sponsor'}
@@ -623,7 +623,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-password"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Password <span className="text-[#B45309]">*</span>
                     </label>
@@ -642,7 +642,7 @@ export function InvestorRegister({
                         type="button"
                         onClick={() => setShowPassword((p) => !p)}
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C626B] hover:text-[#14171A] cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#475569] hover:text-[#0F172A] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -652,7 +652,7 @@ export function InvestorRegister({
                   <div>
                     <label
                       htmlFor="reg-verify-password"
-                      className="block text-xs font-medium text-[#14171A] mb-1.5"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
                       Verify Password <span className="text-[#B45309]">*</span>
                     </label>
@@ -671,7 +671,7 @@ export function InvestorRegister({
                         type="button"
                         onClick={() => setShowVerifyPassword((p) => !p)}
                         aria-label={showVerifyPassword ? 'Hide verified password' : 'Show verified password'}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5C626B] hover:text-[#14171A] cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#475569] hover:text-[#0F172A] cursor-pointer"
                       >
                         {showVerifyPassword ? (
                           <EyeOff className="w-4 h-4" />

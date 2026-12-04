@@ -11,7 +11,7 @@ export function FundVisual({ fund, className = 'aspect-[4/3] w-full' }: FundVisu
 
   if (fund.imageUrl && !imgFailed) {
     return (
-      <div className={`relative overflow-hidden bg-[#F3F1EC] ${className}`}>
+      <div className={`relative overflow-hidden bg-[#EFF6FF] ${className}`}>
         <img
           src={fund.imageUrl}
           alt={`${fund.name} editorial fund photography`}
@@ -25,10 +25,10 @@ export function FundVisual({ fund, className = 'aspect-[4/3] w-full' }: FundVisu
 
   // Intentional architectural SVG & typographic fallback / design for slots 5 & 6
   const isCivic = fund.svgMotif === 'civic';
-  const bgTone = isCivic ? 'bg-[#EFECE4]' : 'bg-[#14241E]';
-  const strokeColor = isCivic ? '#064E3B' : '#D97706';
-  const textColor = isCivic ? 'text-[#14171A]' : 'text-[#FAF9F6]';
-  const subTextColor = isCivic ? 'text-[#5C626B]' : 'text-[#C8C3B8]';
+  const bgTone = isCivic ? 'bg-[#DBEAFE]' : 'bg-[#1E3A8A]';
+  const strokeColor = isCivic ? '#2563EB' : '#93C5FD';
+  const textColor = isCivic ? 'text-[#0F172A]' : 'text-[#EFF6FF]';
+  const subTextColor = isCivic ? 'text-[#475569]' : 'text-[#BFDBFE]';
 
   return (
     <div
