@@ -196,6 +196,43 @@ function AppRouter() {
 }
 
 export default function App() {
+  useEffect(() => {
+    const origin = window.location.origin;
+    const canonicalHref = `${origin}${window.location.pathname}`;
+    const socialImageUrl = `${origin}/src/assets/images/bell_christmas_vip_1796201535549.jpg`;
+
+    const canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonicalLink) {
+      canonicalLink.href = canonicalHref;
+    }
+
+    const ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (ogUrl) {
+      ogUrl.content = canonicalHref;
+    }
+
+    const ogImage = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (ogImage) {
+      ogImage.content = socialImageUrl;
+    }
+
+    const twitterImage = document.querySelector<HTMLMetaElement>('meta[name="twitter:image"]');
+    if (twitterImage) {
+      twitterImage.content = socialImageUrl;
+    }
+
+    const verificationToken = import.meta.env.VITE_GOOGLE_SITE_VERIFICATION as string | undefined;
+    if (verificationToken && verificationToken.trim()) {
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="google-site-verification"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'google-site-verification';
+        document.head.appendChild(meta);
+      }
+      meta.content = verificationToken.trim();
+    }
+  }, []);
+
   return (
     <ErrorBoundary>
       <PlatformProvider>

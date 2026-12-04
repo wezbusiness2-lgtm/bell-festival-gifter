@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://bell-festival-gifter-ohv8.vercel.app/sitemap.xml

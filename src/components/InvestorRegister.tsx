@@ -172,6 +172,9 @@ export function InvestorRegister({
               ? 'Reset Password'
               : 'Create Account'}
           </h1>
+          <p className="mt-1 text-xs text-[#475569]">
+            Bell Festival Gifter — Seasonal VIP yield plans, digital gift vaults, and daily rewards.
+          </p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#BFDBFE] pb-5 mb-6">
           <div className="inline-flex items-center gap-1 p-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg">
