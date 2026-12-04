@@ -119,9 +119,10 @@ export function getWithdrawalWindowStatus(now = new Date()): {
   const period = hours >= 12 ? 'PM' : 'AM';
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   const currentTimeLabel = `${hour12}:${String(minutes).padStart(2, '0')} ${period} EAT`;
+  const isOpen = hours >= 9 && hours < 20;
   return {
-    isOpen: true,
-    windowLabel: '24 Hours Daily (Max 2/day)',
+    isOpen,
+    windowLabel: '9:00 AM – 8:00 PM EAT (Admin Approved)',
     currentTimeLabel,
   };
 }

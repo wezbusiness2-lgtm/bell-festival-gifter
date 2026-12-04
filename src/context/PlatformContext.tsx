@@ -175,6 +175,8 @@ interface PlatformContextValue {
     destination: string,
     withdrawalPassword: string
   ) => ActionResult<{
+    txId: string;
+    referenceCode: string;
     requestedAmount: number;
     taxAmount: number;
     netAmount: number;
@@ -407,6 +409,49 @@ function settleUgandaDailyIncome(
   };
 }
 
+function getCommissionableInvestmentAmount(
+  transactions: LedgerTransaction[],
+  investorId: string,
+  investAmount: number,
+  currentCashBalance: number
+): number {
+  const approvedDepositTotal = transactions
+    .filter(
+      (tx) =>
+        tx.ownerId === investorId &&
+        tx.type === 'deposit' &&
+        (tx.status ?? 'approved') === 'approved' &&
+        !tx.title.startsWith('Registration Bonus')
+    )
+    .reduce((sum, tx) => sum + tx.amount, 0);
+
+  if (approvedDepositTotal <= 0) {
+    return 0;
+  }
+
+  const ordered = transactions
+    .filter((tx) => tx.ownerId === investorId && tx.status !== 'rejected')
+    .slice()
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+  let runningBalance = 0;
+  let regRemaining = 0;
+
+  for (const tx of ordered) {
+    if (tx.title.startsWith('Registration Bonus')) {
+      regRemaining += tx.amount;
+    } else if (tx.type === 'invest') {
+      const nonRegAvail = Math.max(0, runningBalance - regRemaining);
+      const usedFromReg = Math.max(0, tx.amount - nonRegAvail);
+      regRemaining = Math.max(0, regRemaining - usedFromReg);
+    }
+    runningBalance += tx.signedDelta;
+  }
+
+  const nonRegAvailableNow = Math.max(0, currentCashBalance - regRemaining);
+  return Math.max(0, Math.min(investAmount, Math.round(nonRegAvailableNow * 100) / 100));
+}
+
 function applyUplineReferralCommissions(
   investors: InvestorProfile[],
   investorId: string,
@@ -418,6 +463,9 @@ function applyUplineReferralCommissions(
   creditedUplines: InvestorProfile[];
   bonusTransactions: LedgerTransaction[];
 } {
+  if (investmentAmount <= 0) {
+    return { updatedInvestors: investors, creditedUplines: [], bonusTransactions: [] };
+  }
   const actor = investors.find((i) => i.id === investorId);
   if (!actor) return { updatedInvestors: investors, creditedUplines: [], bonusTransactions: [] };
 
@@ -659,10 +707,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
                 inv.id !== ADMIN_ID &&
                 !inv.isBanned
             )
-              ? prev.activeInvestorId
-              : prev.activeInvestorId &&
-                !investorsLoaded &&
-                normalizedInvestors.length === 1
               ? prev.activeInvestorId
               : '';
 
@@ -968,7 +1012,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     const welcomeTx: LedgerTransaction = {
       id: `tx-${makeUniqueSuffix()}`,
       ownerId: newId,
-      type: 'deposit',
+      type: 'admin_bonus',
       title: `Registration Bonus (Referred via ${referralCode})`,
       amount: openingBalance,
       signedDelta: openingBalance,
@@ -976,36 +1020,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       createdAt: now,
     };
 
-    const referrer = current.investors.find(
-      (inv) => inv.myReferralCode.toUpperCase() === referralCode
-    );
-
-    const referrerBonusTx: LedgerTransaction | null = referrer
-      ? {
-          id: `tx-ref-${makeUniqueSuffix()}`,
-          ownerId: referrer.id,
-          type: 'referral_bonus',
-          title: `Team Referral Bonus (${username})`,
-          amount: 2500,
-          signedDelta: 2500,
-          referenceCode: referralCode,
-          createdAt: now,
-        }
-      : null;
-
     setState((prev) => ({
       ...prev,
       activeInvestorId: newId,
-      investors: prev.investors
-        .map((inv) =>
-          referrer && inv.id === referrer.id
-            ? { ...inv, cashBalance: Math.round((inv.cashBalance + 2500) * 100) / 100 }
-            : inv
-        )
-        .concat(newInvestor),
-      transactions: referrerBonusTx
-        ? [welcomeTx, referrerBonusTx, ...prev.transactions]
-        : [welcomeTx, ...prev.transactions],
+      investors: prev.investors.concat(newInvestor),
+      transactions: [welcomeTx, ...prev.transactions],
     }));
 
     const batch = writeBatch(db);
@@ -1017,15 +1036,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'transactions', welcomeTx.id),
       sanitizeFirestoreDoc(welcomeTx, TX_OPT_STRING_KEYS)
     );
-    if (referrer && referrerBonusTx) {
-      batch.update(doc(db, 'investors', referrer.id), {
-        cashBalance: Math.round((referrer.cashBalance + 2500) * 100) / 100,
-      });
-      batch.set(
-        doc(db, 'transactions', referrerBonusTx.id),
-        sanitizeFirestoreDoc(referrerBonusTx, TX_OPT_STRING_KEYS)
-      );
-    }
     batch
       .commit()
       .catch((err) => captureAsyncError(err, OperationType.WRITE, `investors/${newId}`));
@@ -1298,7 +1308,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     amount: number,
     destination: string,
     withdrawalPassword: string
-  ): ActionResult<{ requestedAmount: number; taxAmount: number; netAmount: number }> => {
+  ): ActionResult<{
+    txId: string;
+    referenceCode: string;
+    requestedAmount: number;
+    taxAmount: number;
+    netAmount: number;
+  }> => {
     if (!matchedInvestor) {
       return { ok: false, error: 'Please register or log in before requesting a withdrawal.' };
     }
@@ -1338,6 +1354,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: false,
         error: 'Incorrect withdrawal password. Please check your bound withdrawal password.',
+      };
+    }
+
+    const windowStatus = getWithdrawalWindowStatus();
+    if (!windowStatus.isOpen) {
+      return {
+        ok: false,
+        error: `Withdrawals are only accepted from 9:00 AM to 8:00 PM Uganda Time (EAT). Current time: ${windowStatus.currentTimeLabel}.`,
       };
     }
 
@@ -1404,6 +1428,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return {
       ok: true,
       data: {
+        txId: newTx.id,
+        referenceCode: refCode,
         requestedAmount: cleanAmount,
         taxAmount,
         netAmount,
@@ -1465,10 +1491,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         : inv
     );
 
+    const commissionableAmount = getCommissionableInvestmentAmount(
+      stateRef.current.transactions,
+      matchedInvestor.id,
+      plan.price,
+      matchedInvestor.cashBalance
+    );
+
     const { updatedInvestors, creditedUplines, bonusTransactions } = applyUplineReferralCommissions(
       deducted,
       matchedInvestor.id,
-      plan.price,
+      commissionableAmount,
       plan.tierLabel,
       now
     );
@@ -1566,10 +1599,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       inv.id === matchedInvestor.id ? { ...inv, cashBalance: nextBalance } : inv
     );
 
+    const commissionableAmount = getCommissionableInvestmentAmount(
+      stateRef.current.transactions,
+      matchedInvestor.id,
+      cleanAmount,
+      matchedInvestor.cashBalance
+    );
+
     const { updatedInvestors, creditedUplines, bonusTransactions } = applyUplineReferralCommissions(
       deducted,
       matchedInvestor.id,
-      cleanAmount,
+      commissionableAmount,
       fund.ticker,
       now
     );
@@ -2527,6 +2567,14 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: false,
         error: 'Incorrect withdrawal password. Please check your bound withdrawal password.',
+      };
+    }
+
+    const windowStatus = getWithdrawalWindowStatus();
+    if (!windowStatus.isOpen) {
+      return {
+        ok: false,
+        error: `Withdrawals are only accepted from 9:00 AM to 8:00 PM Uganda Time (EAT). Current time: ${windowStatus.currentTimeLabel}.`,
       };
     }
 

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { PesaJet, PesaJetError, WebhookVerificationError } from '@pesajet/sdk';
 import type { Provider } from '@pesajet/sdk';
@@ -42,7 +43,12 @@ function loadFirebaseConfig(): FirebaseAppletConfig {
       return JSON.parse(fs.readFileSync(filePath, 'utf8')) as FirebaseAppletConfig;
     }
   }
-  throw new Error('firebase-applet-config.json not found on server.');
+  try {
+    const req = createRequire(import.meta.url);
+    return req('../firebase-applet-config.json') as FirebaseAppletConfig;
+  } catch {
+    throw new Error('firebase-applet-config.json not found on server.');
+  }
 }
 
 function getServerDb() {

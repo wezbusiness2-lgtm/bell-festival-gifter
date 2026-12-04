@@ -129,28 +129,28 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-5 pb-28 lg:pb-14">
       {/* Investor Profile Header Card */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs">
+      <section className="bg-gradient-to-r from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-5 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#2563EB] text-white font-bold text-lg sm:text-xl flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white text-[#1D4ED8] font-bold text-lg sm:text-xl flex items-center justify-center shrink-0 shadow-xs">
               {activeInvestor.name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#0F172A] truncate">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-white truncate">
                 {isAuthenticated ? activeInvestor.name : 'Not Signed In'}
               </h1>
               {isAuthenticated ? (
                 <>
-                  <p className="text-xs text-[#64748B] font-mono mt-0.5 truncate">
+                  <p className="text-xs text-[#DBEAFE] font-mono mt-0.5 truncate">
                     @{activeInvestor.username} · {activeInvestor.phoneNumber}
                     {activeInvestor.email ? ` · ${activeInvestor.email}` : ''}
                   </p>
-                  <p className="text-xs text-[#2563EB] font-mono mt-1">
+                  <p className="text-xs text-[#BFDBFE] font-mono mt-1">
                     Referral Code: {activeInvestor.myReferralCode}
                   </p>
                 </>
               ) : (
-                <p className="text-xs text-[#64748B] mt-0.5">
+                <p className="text-xs text-[#DBEAFE] mt-0.5">
                   No active investor session.
                 </p>
               )}
@@ -159,22 +159,22 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
         </div>
 
         {/* Account Summary Figures */}
-        <div className="mt-5 pt-4 border-t border-[#E2E8F0] grid grid-cols-3 gap-3 sm:gap-4">
+        <div className="mt-5 pt-4 border-t border-white/20 grid grid-cols-3 gap-3 sm:gap-4">
           <div>
-            <p className="text-[11px] sm:text-xs text-[#64748B]">Active VIP Plans</p>
-            <p className="font-mono text-sm sm:text-lg font-bold text-[#0F172A] tabular-nums mt-0.5">
+            <p className="text-[11px] sm:text-xs text-[#BFDBFE]">Active VIP Plans</p>
+            <p className="font-mono text-sm sm:text-lg font-bold text-white tabular-nums mt-0.5">
               {activeVipsCount}
             </p>
           </div>
           <div>
-            <p className="text-[11px] sm:text-xs text-[#64748B]">Invested Assets</p>
-            <p className="font-mono text-sm sm:text-lg font-bold text-[#0F172A] tabular-nums mt-0.5">
+            <p className="text-[11px] sm:text-xs text-[#BFDBFE]">Invested Assets</p>
+            <p className="font-mono text-sm sm:text-lg font-bold text-white tabular-nums mt-0.5">
               {formatCurrency(totalInvested)}
             </p>
           </div>
           <div>
-            <p className="text-[11px] sm:text-xs text-[#64748B]">Today&apos;s Earnings</p>
-            <p className="font-mono text-sm sm:text-lg font-bold text-[#059669] tabular-nums mt-0.5">
+            <p className="text-[11px] sm:text-xs text-[#BFDBFE]">Today&apos;s Earnings</p>
+            <p className="font-mono text-sm sm:text-lg font-bold text-[#A7F3D0] tabular-nums mt-0.5">
               {formatCurrency(activeInvestor.todayEarnings)}
             </p>
           </div>
@@ -186,14 +186,14 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
         <button
           type="button"
           onClick={() => setLiveChatOpen(true)}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 sm:p-4 shadow-xs text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer min-h-[56px] flex items-center gap-3"
+          className="bg-white border border-[#93C5FD] rounded-2xl p-3.5 sm:p-4 shadow-xs text-left hover:bg-[#EFF6FF] transition-colors cursor-pointer min-h-[56px] flex items-center gap-3"
         >
-          <span className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center shrink-0">
             <Headset className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-[#0F172A]">Live Chat</p>
-            <p className="text-[11px] sm:text-xs text-[#64748B] truncate mt-0.5">
+            <p className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">Live Chat</p>
+            <p className="text-[11px] sm:text-xs text-[#475569] truncate mt-0.5">
               Customer support desk
             </p>
           </div>
@@ -202,14 +202,14 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
         <button
           type="button"
           onClick={() => setOfficialGroupOpen(true)}
-          className="bg-white border border-[#E2E8F0] rounded-2xl p-3.5 sm:p-4 shadow-xs text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer min-h-[56px] flex items-center gap-3"
+          className="bg-white border border-[#93C5FD] rounded-2xl p-3.5 sm:p-4 shadow-xs text-left hover:bg-[#EFF6FF] transition-colors cursor-pointer min-h-[56px] flex items-center gap-3"
         >
           <span className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-semibold text-[#0F172A]">Official Group</p>
-            <p className="text-[11px] sm:text-xs text-[#64748B] truncate mt-0.5">
+            <p className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">Official Group</p>
+            <p className="text-[11px] sm:text-xs text-[#475569] truncate mt-0.5">
               Telegram &amp; WhatsApp
             </p>
           </div>
@@ -217,8 +217,8 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
       </section>
 
       {/* Bind Account (Payout Phone Number, Registered Name & Withdrawal Password) */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+      <section className="bg-white border border-[#93C5FD] rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#BFDBFE] pb-4">
           <div className="flex items-center gap-3">
             <span
               className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
@@ -534,7 +534,13 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
                       <p className="text-sm font-medium text-[#0F172A] truncate">{tx.title}</p>
                       <span
                         className={`text-[11px] font-bold ${
-                          status === 'pending'
+                          tx.type === 'withdraw'
+                            ? status === 'pending'
+                              ? 'text-[#2563EB]'
+                              : status === 'rejected'
+                              ? 'text-[#DC2626]'
+                              : 'text-[#059669]'
+                            : status === 'pending'
                             ? 'text-[#B45309]'
                             : status === 'rejected'
                             ? 'text-[#B91C1C]'
@@ -543,6 +549,12 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
                       >
                         {tx.type === 'daily_income'
                           ? 'Credited'
+                          : tx.type === 'withdraw'
+                          ? status === 'pending'
+                            ? 'Under Review'
+                            : status === 'rejected'
+                            ? 'Rejected'
+                            : 'Completed'
                           : status === 'pending'
                           ? 'Pending Approval'
                           : status === 'rejected'

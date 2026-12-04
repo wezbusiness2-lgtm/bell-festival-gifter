@@ -8,12 +8,9 @@ import {
   Eye,
   EyeOff,
   Gift,
-  KeyRound,
-  Loader2,
   Lock,
   LogOut,
   Search,
-  Send,
   Shield,
   SlidersHorizontal,
   Snowflake,
@@ -22,7 +19,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { PesaJetProvider, usePlatform } from '../context/PlatformContext';
+import { usePlatform } from '../context/PlatformContext';
 import { InvestorProfile } from '../types/investment';
 import { openInvestorApp } from '../utils/appMode';
 import { formatCurrency, formatShortDate } from '../utils/finance';
@@ -47,10 +44,6 @@ export function AdminDashboardView() {
     adminToggleFreezeWithdraw,
     adminDeleteInvestor,
     adminDeleteAllAccounts,
-    pesajetConfig,
-    hasAdminPayoutToken,
-    authorizeAdminPayoutSession,
-    adminSendPesaJetPayout,
   } = usePlatform();
 
   const investorAccounts = useMemo(
@@ -100,10 +93,6 @@ export function AdminDashboardView() {
   const [depositApprovalError, setDepositApprovalError] = useState<string | null>(null);
   const [withdrawApprovalSuccess, setWithdrawApprovalSuccess] = useState<string | null>(null);
   const [withdrawApprovalError, setWithdrawApprovalError] = useState<string | null>(null);
-  const [payoutLoadingTxId, setPayoutLoadingTxId] = useState<string | null>(null);
-  const [payoutProviderByTx, setPayoutProviderByTx] = useState<Record<string, 'auto' | PesaJetProvider>>({});
-  const [payoutAuthPassword, setPayoutAuthPassword] = useState('');
-  const [payoutAuthLoading, setPayoutAuthLoading] = useState(false);
 
   const effectiveGrantInvestorId = investorAccounts.some((i) => i.id === grantInvestorId)
     ? grantInvestorId
@@ -142,7 +131,7 @@ export function AdminDashboardView() {
 
     for (const tx of transactions) {
       const status = tx.status ?? 'approved';
-      if (tx.type === 'deposit') {
+      if (tx.type === 'deposit' && !tx.title.startsWith('Registration Bonus')) {
         if (status === 'approved') {
           depositSum += tx.amount;
           depositByOwner.set(tx.ownerId, (depositByOwner.get(tx.ownerId) ?? 0) + tx.amount);
@@ -498,38 +487,6 @@ export function AdminDashboardView() {
     setWithdrawApprovalSuccess(`Rejected ${label} and refunded requested amount.`);
   };
 
-  const handleAuthorizePayoutsSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWithdrawApprovalError(null);
-    setWithdrawApprovalSuccess(null);
-    setPayoutAuthLoading(true);
-    const res = await authorizeAdminPayoutSession(payoutAuthPassword);
-    setPayoutAuthLoading(false);
-    if (!res.ok) {
-      setWithdrawApprovalError(res.error ?? 'Could not authorize live payouts.');
-      return;
-    }
-    setPayoutAuthPassword('');
-    setWithdrawApprovalSuccess('Live PesaJet payout session authorized.');
-  };
-
-  const handleSendAutoPayout = async (txId: string, label: string) => {
-    setWithdrawApprovalError(null);
-    setWithdrawApprovalSuccess(null);
-    setPayoutLoadingTxId(txId);
-    const chosen = payoutProviderByTx[txId];
-    const provider = chosen && chosen !== 'auto' ? chosen : undefined;
-    const res = await adminSendPesaJetPayout(txId, provider);
-    setPayoutLoadingTxId(null);
-    if (!res.ok || !res.data) {
-      setWithdrawApprovalError(res.error ?? 'Could not send PesaJet payout.');
-      return;
-    }
-    setWithdrawApprovalSuccess(
-      `Sent ${formatCurrency(res.data.amount)} via ${res.data.provider.toUpperCase()} to ${res.data.phoneNumber} for ${label} (Tx: ${res.data.transactionId}).`
-    );
-  };
-
   const handleAdminSetupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -576,9 +533,9 @@ export function AdminDashboardView() {
   if (!isAdmin) {
     return (
       <div className="max-w-md mx-auto px-4 sm:px-6 py-8 sm:py-12 pb-28 lg:pb-14">
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 sm:p-7 shadow-xs space-y-5">
-          <div className="flex items-center gap-3.5 border-b border-[#E2E8F0] pb-4">
-            <span className="w-11 h-11 rounded-xl bg-[#0F172A] text-white flex items-center justify-center shrink-0">
+        <div className="bg-white border border-[#93C5FD] rounded-2xl p-6 sm:p-7 shadow-sm space-y-5">
+          <div className="flex items-center gap-3.5 border-b border-[#BFDBFE] pb-4">
+            <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1E40AF] to-[#2563EB] text-white flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" aria-hidden="true" />
             </span>
             <div>
@@ -670,7 +627,7 @@ export function AdminDashboardView() {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#0F172A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
               >
                 Set Admin Password &amp; Open Dashboard
               </button>
@@ -765,7 +722,7 @@ export function AdminDashboardView() {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#0F172A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
               >
                 Reset Admin Password &amp; Unlock
               </button>
@@ -840,7 +797,7 @@ export function AdminDashboardView() {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#0F172A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
               >
                 Unlock Admin Dashboard
               </button>
@@ -862,21 +819,21 @@ export function AdminDashboardView() {
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 pb-16">
       {/* Header */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-gradient-to-r from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <span className="w-12 h-12 rounded-xl bg-[#0F172A] text-white flex items-center justify-center shrink-0">
+          <span className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
             <Shield className="w-6 h-6" aria-hidden="true" />
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#0F172A]">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-white">
                 Admin Dashboard
               </h1>
-              <span className="text-xs font-bold text-[#059669]">
+              <span className="text-xs font-bold text-[#A7F3D0]">
                 Admin: Akera Rogers
               </span>
             </div>
-            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
+            <p className="text-xs sm:text-sm text-[#DBEAFE] mt-0.5">
               Platform overview, investor totals, free product &amp; bonus grants, and balance adjustments.
             </p>
           </div>
@@ -886,7 +843,7 @@ export function AdminDashboardView() {
           <button
             type="button"
             onClick={() => signOutAdmin()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors min-h-[44px] cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#FECACA] bg-white text-xs font-semibold text-[#B91C1C] hover:bg-[#FEF2F2] transition-colors min-h-[44px] cursor-pointer shadow-xs"
           >
             <LogOut className="w-4 h-4" aria-hidden="true" />
             Sign Out Admin
@@ -896,24 +853,24 @@ export function AdminDashboardView() {
 
       {/* 4 Platform Totals KPI Cards */}
       <section id="admin-overview" className="scroll-mt-20 grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-5">
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-medium text-[#DBEAFE]">
               Total Investors
             </span>
-            <Users className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
+            <Users className="w-5 h-5 text-[#BFDBFE] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3">
-            <p className="font-mono text-2xl sm:text-3xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-2xl sm:text-3xl font-bold text-white tabular-nums">
               {totalInvestors}
             </p>
-            <p className="mt-1 text-xs text-[#64748B]">All registered accounts</p>
+            <p className="mt-1 text-xs text-[#BFDBFE]">All registered accounts</p>
           </div>
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">
               Total Active Investors
             </span>
             <UserCheck className="w-5 h-5 text-[#059669] shrink-0" aria-hidden="true" />
@@ -922,22 +879,22 @@ export function AdminDashboardView() {
             <p className="font-mono text-2xl sm:text-3xl font-bold text-[#059669] tabular-nums">
               {totalActiveInvestors}
             </p>
-            <p className="mt-1 text-xs text-[#64748B]">Accounts with active Bell</p>
+            <p className="mt-1 text-xs text-[#1E40AF]/80">Accounts with active Bell</p>
           </div>
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">
               Total Deposit
             </span>
             <ArrowDownToLine className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3">
-            <p className="font-mono text-lg sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-[#1E3A8A] tabular-nums">
               {formatCurrency(totalDeposit)}
             </p>
-            <p className="mt-1 text-xs text-[#64748B]">
+            <p className="mt-1 text-xs text-[#1E40AF]/80">
               {pendingDeposits.length > 0
                 ? `${pendingDeposits.length} pending approval`
                 : 'Approved investor deposits'}
@@ -945,18 +902,18 @@ export function AdminDashboardView() {
           </div>
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">
               Total Withdraw
             </span>
-            <ArrowUpFromLine className="w-5 h-5 text-[#B45309] shrink-0" aria-hidden="true" />
+            <ArrowUpFromLine className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3">
-            <p className="font-mono text-lg sm:text-2xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-lg sm:text-2xl font-bold text-[#1E3A8A] tabular-nums">
               {formatCurrency(totalWithdraw)}
             </p>
-            <p className="mt-1 text-xs text-[#64748B]">
+            <p className="mt-1 text-xs text-[#1E40AF]/80">
               {pendingWithdrawals.length > 0
                 ? `${pendingWithdrawals.length} pending approval`
                 : 'Approved withdrawals'}
@@ -968,8 +925,8 @@ export function AdminDashboardView() {
       {/* Separate Pending Approvals: Pending Deposits + Pending Withdrawals */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Pending Deposit Approvals */}
-        <section id="admin-deposits" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
-          <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+        <section id="admin-deposits" className="scroll-mt-20 bg-white border border-[#93C5FD] rounded-2xl shadow-xs overflow-hidden flex flex-col">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#BFDBFE] bg-[#EFF6FF]/60 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
                 <ArrowDownToLine className="w-5 h-5" aria-hidden="true" />
@@ -1073,8 +1030,8 @@ export function AdminDashboardView() {
         </section>
 
         {/* Pending Withdrawal Approvals */}
-        <section id="admin-withdrawals" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden flex flex-col">
-          <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+        <section id="admin-withdrawals" className="scroll-mt-20 bg-white border border-[#93C5FD] rounded-2xl shadow-xs overflow-hidden flex flex-col">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#BFDBFE] bg-[#EFF6FF]/60 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-xl bg-[#FFFBEB] text-[#B45309] flex items-center justify-center shrink-0">
                 <ArrowUpFromLine className="w-5 h-5" aria-hidden="true" />
@@ -1084,54 +1041,11 @@ export function AdminDashboardView() {
                   Pending Withdrawal Approvals ({pendingWithdrawals.length})
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Send instant PesaJet Mobile Money payouts or approve manual transfers.
+                  Review and approve member withdrawals from 9:00 AM – 8:00 PM EAT (15% tax deducted).
                 </p>
               </div>
             </div>
-            {pesajetConfig.loaded && (
-              <span
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                  pesajetConfig.configured
-                    ? 'bg-[#ECFDF5] text-[#059669] border-[#A7F3D0]'
-                    : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
-                }`}
-              >
-                {pesajetConfig.configured ? 'PesaJet Ready' : 'PesaJet Keys Not Set'}
-              </span>
-            )}
           </div>
-
-          {!hasAdminPayoutToken && pesajetConfig.configured && (
-            <form
-              onSubmit={handleAuthorizePayoutsSubmit}
-              className="mx-5 sm:mx-6 mt-4 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 space-y-2.5"
-            >
-              <p className="text-xs font-bold text-[#1E3A8A] inline-flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Authorize Live PesaJet Payouts
-              </p>
-              <p className="text-[11px] text-[#1E40AF]">
-                Re-enter your Admin password once in this tab to unlock live Mobile Money payouts.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="password"
-                  required
-                  value={payoutAuthPassword}
-                  onChange={(e) => setPayoutAuthPassword(e.target.value)}
-                  placeholder="Enter Admin password"
-                  className="flex-1 px-3 py-2 text-xs bg-white border border-[#BFDBFE] rounded-lg text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                />
-                <button
-                  type="submit"
-                  disabled={payoutAuthLoading}
-                  className="px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  {payoutAuthLoading ? 'Verifying...' : 'Authorize Payouts'}
-                </button>
-              </div>
-            </form>
-          )}
 
           {(withdrawApprovalError || withdrawApprovalSuccess) && (
             <div className="px-5 sm:px-6 pt-4">
@@ -1165,8 +1079,6 @@ export function AdminDashboardView() {
                 const tax = tx.taxAmount ?? Math.round(tx.amount * 0.15);
                 const net = tx.netAmount ?? Math.max(0, tx.amount - tax);
                 const actionSummary = `withdrawal of ${formatCurrency(tx.amount)} for ${ownerLabel}`;
-                const isSending = payoutLoadingTxId === tx.id;
-                const selectedNetwork = payoutProviderByTx[tx.id] ?? 'auto';
                 return (
                   <div
                     key={tx.id}
@@ -1198,57 +1110,19 @@ export function AdminDashboardView() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <select
-                        aria-label={`Network for ${ownerLabel}`}
-                        value={selectedNetwork}
-                        disabled={isSending}
-                        onChange={(e) =>
-                          setPayoutProviderByTx((prev) => ({
-                            ...prev,
-                            [tx.id]: e.target.value as 'auto' | PesaJetProvider,
-                          }))
-                        }
-                        className="min-h-[40px] px-2.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#0F172A]"
-                      >
-                        <option value="auto">Auto Network</option>
-                        <option value="mtn">MTN MoMo</option>
-                        <option value="airtel">Airtel Money</option>
-                      </select>
-
                       <button
                         type="button"
-                        disabled={isSending || !pesajetConfig.configured || !hasAdminPayoutToken}
-                        onClick={() => void handleSendAutoPayout(tx.id, actionSummary)}
-                        className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] disabled:bg-[#E2E8F0] disabled:text-[#64748B] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-                      >
-                        {isSending ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            Sending Payout...
-                          </>
-                        ) : (
-                          <>
-                            <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                            Send Auto Payout
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isSending}
                         onClick={() => handleApproveWithdrawal(tx.id, actionSummary)}
-                        className="min-h-[40px] px-3 py-2 rounded-xl bg-[#059669] text-white text-xs font-semibold hover:bg-[#047857] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#059669] text-white text-xs font-semibold hover:bg-[#047857] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        Manual Paid
+                        Approve &amp; Mark Paid
                       </button>
 
                       <button
                         type="button"
-                        disabled={isSending}
                         onClick={() => handleRejectWithdrawal(tx.id, actionSummary)}
-                        className="min-h-[40px] px-3 py-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         Reject &amp; Refund
@@ -1552,7 +1426,7 @@ export function AdminDashboardView() {
 
           <button
             type="submit"
-            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#0F172A] text-white text-sm font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
           >
             Apply Adjustment
           </button>
@@ -1560,8 +1434,8 @@ export function AdminDashboardView() {
       </section>
 
       {/* Investor Account Management */}
-      <section id="admin-investors" className="scroll-mt-20 bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
-        <div className="px-5 sm:px-6 py-4 border-b border-[#E2E8F0] space-y-3">
+      <section id="admin-investors" className="scroll-mt-20 bg-white border border-[#93C5FD] rounded-2xl shadow-xs overflow-hidden">
+        <div className="px-5 sm:px-6 py-4 border-b border-[#BFDBFE] bg-[#EFF6FF]/50 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-sans text-base font-bold text-[#0F172A]">
@@ -1605,8 +1479,8 @@ export function AdminDashboardView() {
                   onClick={() => setAccountStatusFilter(tab.id)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap cursor-pointer ${
                     accountStatusFilter === tab.id
-                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                      : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0] hover:text-[#0F172A]'
+                      ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                      : 'bg-white text-[#1E40AF] border-[#BFDBFE] hover:bg-[#EFF6FF]'
                   }`}
                 >
                   {tab.label}
@@ -1746,7 +1620,7 @@ export function AdminDashboardView() {
                       <button
                         type="button"
                         onClick={() => setSelectedReviewInvestorId(inv.id)}
-                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                       >
                         <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
                         Review Activity

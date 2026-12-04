@@ -58,7 +58,7 @@ export function OfficialGroupModal({
           <ul className="text-[11px] text-[#475569] space-y-1 pt-1 font-mono">
             <li>• Daily Check-In: +UGX 300 once per day</li>
             <li>• Min Deposit: UGX 10,000 · Min Withdraw: UGX 5,000</li>
-            <li>• Withdrawals: Automatic 24 hours · Max 2/day (15% tax, active Bell required)</li>
+            <li>• Withdrawals: 9:00 AM – 8:00 PM EAT (Admin Approved) · Max 2/day (15% tax, active Bell required)</li>
           </ul>
         </div>
 
@@ -106,7 +106,7 @@ export function OfficialGroupModal({
               </div>
             </div>
             <a
-              href="https://chat.whatsapp.com/CbimafSTARQKPIO4QOF5a9?s=cl&p=a&iam=2"
+              href="https://chat.whatsapp.com/IPMGAnLoLwfJEl9WHCtEJL?s=cl&p=a&iam=2"
               target="_blank"
               rel="noopener noreferrer"
               onContextMenu={(e) => e.preventDefault()}

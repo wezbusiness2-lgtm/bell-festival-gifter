@@ -5,12 +5,12 @@
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #F3F6FB;
+  --color-canvas: #E6F0FF;
   --color-surface: #FFFFFF;
-  --color-stone: #EEF2F8;
-  --color-hairline: #E2E8F0;
+  --color-stone: #DBEAFE;
+  --color-hairline: #BFDBFE;
   --color-ink: #0F172A;
-  --color-muted: #64748B;
+  --color-muted: #475569;
   --color-cobalt-brand: #2563EB;
   --color-cobalt-hover: #1D4ED8;
   --color-emerald-brand: #059669;

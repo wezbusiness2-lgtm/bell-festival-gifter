@@ -163,9 +163,9 @@ export function InvestorRegister({
 
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 lg:pb-20">
-      <div className="bg-white border border-[#E5E2DC] rounded-xl p-6 sm:p-8 shadow-xs">
+      <div className="bg-white border border-[#93C5FD] rounded-2xl p-6 sm:p-8 shadow-sm">
         <div className="mb-5">
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#14171A] leading-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1E3A8A] leading-tight">
             {mode === 'login'
               ? 'Log In'
               : mode === 'reset'
@@ -173,8 +173,8 @@ export function InvestorRegister({
               : 'Create Account'}
           </h1>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5E2DC] pb-5 mb-6">
-          <div className="inline-flex items-center gap-1 p-1 bg-[#F3F1EC] border border-[#E5E2DC] rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#BFDBFE] pb-5 mb-6">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg">
                 <button
                   type="button"
                   onClick={() => {
@@ -224,13 +224,13 @@ export function InvestorRegister({
             {registeredName && mode === 'register' && (
               <div
                 role="status"
-                className="mb-6 bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg p-5 space-y-3"
+                className="mb-6 bg-[#EFF6FF] border border-[#93C5FD] rounded-lg p-5 space-y-3"
               >
                 <div>
-                  <p className="text-xs font-semibold text-[#064E3B]">
+                  <p className="text-xs font-semibold text-[#1D4ED8]">
                     Investor Account Registered &amp; Signed In
                   </p>
-                  <p className="text-sm text-[#14171A] mt-1">
+                  <p className="text-sm text-[#0F172A] mt-1">
                     Welcome, <span className="font-semibold">{registeredName}</span>. Your account is
                     credited with a{' '}
                     <span className="font-mono font-semibold tabular-nums">
@@ -243,14 +243,14 @@ export function InvestorRegister({
                   <button
                     type="button"
                     onClick={() => onNavigate('my-page')}
-                    className="px-4 py-2 rounded-md bg-[#064E3B] text-white text-xs font-semibold hover:bg-[#043B2C] transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-md bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   >
                     Open My Page
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate('vip-plan')}
-                    className="px-4 py-2 rounded-md border border-[#A7F3D0] bg-white text-xs font-semibold text-[#064E3B] hover:bg-[#F3F1EC] transition-colors cursor-pointer"
+                    className="px-4 py-2 rounded-md border border-[#93C5FD] bg-white text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
                   >
                     Explore VIP Plans
                   </button>
@@ -276,7 +276,7 @@ export function InvestorRegister({
                     value={loginPhone}
                     onChange={(e) => setLoginPhone(e.target.value)}
                     placeholder="e.g. 0772 000 000"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                   />
                 </div>
 
@@ -296,7 +296,7 @@ export function InvestorRegister({
                         setResetSuccess(null);
                         setMode('reset');
                       }}
-                      className="text-xs font-medium text-[#064E3B] underline underline-offset-4 hover:text-[#043B2C] cursor-pointer"
+                      className="text-xs font-medium text-[#2563EB] underline underline-offset-4 hover:text-[#1D4ED8] cursor-pointer"
                     >
                       Forgot password? Reset with phone number
                     </button>
@@ -310,7 +310,7 @@ export function InvestorRegister({
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="Enter your password"
-                      className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <button
                       type="button"
@@ -336,20 +336,20 @@ export function InvestorRegister({
                   </p>
                 )}
 
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#E5E2DC]">
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#BFDBFE]">
                   <button
                     type="button"
                     onClick={() => {
                       setMode('register');
                       setError(null);
                     }}
-                    className="text-xs font-medium text-[#5C626B] hover:text-[#14171A] underline underline-offset-4 cursor-pointer"
+                    className="text-xs font-medium text-[#475569] hover:text-[#1E3A8A] underline underline-offset-4 cursor-pointer"
                   >
                     New investor? Create an account
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-3 rounded-md bg-[#064E3B] text-white text-sm font-semibold hover:bg-[#043B2C] transition-colors cursor-pointer"
+                    className="px-6 py-3 rounded-md bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   >
                     Log In to Vault
                   </button>
@@ -363,17 +363,17 @@ export function InvestorRegister({
                 {resetSuccess && (
                   <div
                     role="status"
-                    className="bg-[#ECFDF5] border border-[#A7F3D0] rounded-lg p-5 space-y-3"
+                    className="bg-[#EFF6FF] border border-[#93C5FD] rounded-lg p-5 space-y-3"
                   >
-                    <p className="text-xs font-semibold text-[#064E3B]">
+                    <p className="text-xs font-semibold text-[#1D4ED8]">
                       Automatic Password Reset Complete
                     </p>
-                    <p className="text-sm text-[#14171A]">{resetSuccess}</p>
+                    <p className="text-sm text-[#0F172A]">{resetSuccess}</p>
                     <div className="flex flex-wrap gap-3">
                       <button
                         type="button"
                         onClick={() => onNavigate('my-page')}
-                        className="px-4 py-2 rounded-md bg-[#064E3B] text-white text-xs font-semibold hover:bg-[#043B2C] transition-colors cursor-pointer"
+                        className="px-4 py-2 rounded-md bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                       >
                         Continue to My Page
                       </button>
@@ -383,7 +383,7 @@ export function InvestorRegister({
                           setMode('login');
                           setError(null);
                         }}
-                        className="px-4 py-2 rounded-md border border-[#A7F3D0] bg-white text-xs font-semibold text-[#064E3B] hover:bg-[#F3F1EC] transition-colors cursor-pointer"
+                        className="px-4 py-2 rounded-md border border-[#93C5FD] bg-white text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
                       >
                         Back to Log In
                       </button>
@@ -407,12 +407,12 @@ export function InvestorRegister({
                       value={resetPhone}
                       onChange={(e) => setResetPhone(e.target.value)}
                       placeholder="Enter the phone number on your account"
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     {resetPhone.replace(/\D/g, '').length >= 7 && (
                       <p
                         className={`mt-1.5 text-xs ${
-                          matchedResetAccount ? 'text-[#064E3B]' : 'text-[#B45309]'
+                          matchedResetAccount ? 'text-[#2563EB]' : 'text-[#B45309]'
                         }`}
                       >
                         {matchedResetAccount
@@ -439,7 +439,7 @@ export function InvestorRegister({
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
                           placeholder="Minimum 8 characters"
-                          className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                          className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                         />
                         <button
                           type="button"
@@ -472,7 +472,7 @@ export function InvestorRegister({
                           value={verifyNewPassword}
                           onChange={(e) => setVerifyNewPassword(e.target.value)}
                           placeholder="Re-enter new password"
-                          className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                          className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                         />
                         <button
                           type="button"
@@ -488,7 +488,7 @@ export function InvestorRegister({
                         </button>
                       </div>
                       {resetPasswordsMatch && (
-                        <p className="mt-1 text-[11px] text-[#064E3B]">Passwords match</p>
+                        <p className="mt-1 text-[11px] text-[#2563EB]">Passwords match</p>
                       )}
                       {resetPasswordsMismatch && (
                         <p className="mt-1 text-[11px] text-[#B91C1C]">Passwords do not match</p>
@@ -505,20 +505,20 @@ export function InvestorRegister({
                     </p>
                   )}
 
-                  <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#E5E2DC]">
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#BFDBFE]">
                     <button
                       type="button"
                       onClick={() => {
                         setMode('login');
                         setError(null);
                       }}
-                      className="text-xs font-medium text-[#5C626B] hover:text-[#14171A] underline underline-offset-4 cursor-pointer"
+                      className="text-xs font-medium text-[#475569] hover:text-[#1E3A8A] underline underline-offset-4 cursor-pointer"
                     >
                       Remembered password? Back to Log In
                     </button>
                     <button
                       type="submit"
-                      className="px-6 py-3 rounded-md bg-[#064E3B] text-white text-sm font-semibold hover:bg-[#043B2C] transition-colors cursor-pointer"
+                      className="px-6 py-3 rounded-md bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                     >
                       Reset Password Automatically
                     </button>
@@ -546,7 +546,7 @@ export function InvestorRegister({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="e.g. clara_bell"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full px-3.5 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <p className="mt-1 text-[11px] text-[#5C626B]">
                       3–32 characters (letters, numbers, dot, underscore)
@@ -568,7 +568,7 @@ export function InvestorRegister({
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       placeholder="e.g. 0772 000 000"
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <p className="mt-1 text-[11px] text-[#5C626B]">
                       Used for log in &amp; automatic password recovery
@@ -591,7 +591,7 @@ export function InvestorRegister({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="investor@example.com"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full px-3.5 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                   </div>
 
@@ -609,7 +609,7 @@ export function InvestorRegister({
                       value={referralCode}
                       onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
                       placeholder={DEFAULT_PLATFORM_REFERRAL_CODE}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                     <p className="mt-1 text-[11px] text-[#5C626B]">
                       {matchedSponsor
@@ -636,7 +636,7 @@ export function InvestorRegister({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Minimum 8 characters"
-                        className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                        className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                       />
                       <button
                         type="button"
@@ -665,7 +665,7 @@ export function InvestorRegister({
                         value={verifyPassword}
                         onChange={(e) => setVerifyPassword(e.target.value)}
                         placeholder="Re-enter password"
-                        className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#FAF9F6] border border-[#E5E2DC] rounded-md text-[#14171A] focus:outline-none focus:ring-2 focus:ring-[#064E3B]"
+                        className="w-full pl-3.5 pr-10 py-2.5 text-sm bg-[#EFF6FF]/60 border border-[#BFDBFE] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                       />
                       <button
                         type="button"
@@ -681,7 +681,7 @@ export function InvestorRegister({
                       </button>
                     </div>
                     {passwordsMatch && (
-                      <p className="mt-1 text-[11px] text-[#064E3B]">Passwords match</p>
+                      <p className="mt-1 text-[11px] text-[#2563EB]">Passwords match</p>
                     )}
                     {passwordsMismatch && (
                       <p className="mt-1 text-[11px] text-[#B91C1C]">Passwords do not match</p>
@@ -698,17 +698,17 @@ export function InvestorRegister({
                   </p>
                 )}
 
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#E5E2DC]">
-                  <p className="text-xs text-[#5C626B]">
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#BFDBFE]">
+                  <p className="text-xs text-[#475569]">
                     Registration bonus:{' '}
-                    <span className="font-mono font-semibold text-[#064E3B] tabular-nums">
+                    <span className="font-mono font-semibold text-[#2563EB] tabular-nums">
                       UGX 3,000
                     </span>
                     {referralCode.trim() ? ' · Referral linked' : ''}
                   </p>
                   <button
                     type="submit"
-                    className="px-6 py-3 rounded-md bg-[#064E3B] text-white text-sm font-semibold hover:bg-[#043B2C] transition-colors cursor-pointer"
+                    className="px-6 py-3 rounded-md bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   >
                     Create Investor Account
                   </button>

@@ -111,13 +111,13 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 pb-28 lg:pb-14">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2E8F0] pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#BFDBFE] pb-5">
         <div>
           <p className="text-xs font-medium text-[#2563EB]">3-Tier Referral Network · 20% · 2% · 1%</p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0F172A] mt-0.5">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1E3A8A] mt-0.5">
             My team
           </h1>
-          <p className="mt-1.5 text-sm text-[#64748B]">
+          <p className="mt-1.5 text-sm text-[#475569]">
             Earn 20% on Tier 1 direct invites, 2% on Tier 2 referrals, and 1% on Tier 3 network allocations.
           </p>
         </div>
@@ -134,10 +134,10 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
 
       {/* Invite Code & Share Strip */}
       {isAuthenticated ? (
-        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <section className="bg-white border border-[#93C5FD] rounded-2xl p-5 sm:p-6 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-5">
-            <p className="text-xs font-medium text-[#64748B]">Your Referral Code</p>
-            <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-2.5">
+            <p className="text-xs font-medium text-[#475569]">Your Referral Code</p>
+            <div className="mt-2 flex items-center justify-between gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-4 py-2.5">
               <span className="font-mono text-lg font-bold text-[#0F172A] tracking-wide">
                 {activeInvestor.myReferralCode}
               </span>
@@ -153,8 +153,8 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
           </div>
 
           <div className="lg:col-span-7">
-            <p className="text-xs font-medium text-[#64748B]">Share Invitation Link</p>
-            <div className="mt-2 flex items-center justify-between gap-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-4 py-3">
+            <p className="text-xs font-medium text-[#475569]">Share Invitation Link</p>
+            <div className="mt-2 flex items-center justify-between gap-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl px-4 py-3">
               <span className="font-mono text-xs text-[#475569] truncate">
                 {inviteUrl}
               </span>
@@ -169,7 +169,7 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
           </div>
         </section>
       ) : (
-        <section className="bg-white border border-[#E2E8F0] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="bg-white border border-[#93C5FD] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-sm font-bold text-[#0F172A]">
               Register or Log In to unlock your personal Referral Code
@@ -198,38 +198,38 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
       )}
 
       {/* Bold Total Team Summary Banner */}
-      <section className="bg-[#0F172A] text-white rounded-2xl p-5 sm:p-6 shadow-xs">
+      <section className="bg-gradient-to-r from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-5 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[#93C5FD]">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#BFDBFE]">
               Combined Network Overview
             </p>
             <h2 className="font-sans text-2xl sm:text-3xl font-extrabold text-white mt-0.5">
               Total Team
             </h2>
-            <p className="text-xs font-semibold text-[#CBD5E1] mt-1">
+            <p className="text-xs font-semibold text-[#DBEAFE] mt-1">
               Tier 1 (20%): <span className="font-bold text-white">{tier1Members.length}</span> ·
               Tier 2 (2%): <span className="font-bold text-white">{tier2Members.length}</span> ·
               Tier 3 (1%): <span className="font-bold text-white">{tier3Members.length}</span>
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 sm:gap-8 pt-4 md:pt-0 border-t md:border-t-0 border-white/15">
+          <div className="grid grid-cols-3 gap-4 sm:gap-8 pt-4 md:pt-0 border-t md:border-t-0 border-white/20">
             <div>
-              <p className="text-xs font-bold text-[#94A3B8]">Total Team Members</p>
+              <p className="text-xs font-bold text-[#BFDBFE]">Total Team Members</p>
               <p className="font-mono text-2xl sm:text-3xl font-extrabold text-white tabular-nums mt-1">
                 {teamMembers.length}
               </p>
             </div>
             <div>
-              <p className="text-xs font-bold text-[#94A3B8]">Total Team Volume</p>
+              <p className="text-xs font-bold text-[#BFDBFE]">Total Team Volume</p>
               <p className="font-mono text-xl sm:text-2xl font-extrabold text-white tabular-nums mt-1">
                 {formatCurrency(totalTeamInvested + totalTeamWalletLiquidity)}
               </p>
             </div>
             <div>
-              <p className="text-xs font-bold text-[#94A3B8]">Total Commission</p>
-              <p className="font-mono text-xl sm:text-2xl font-extrabold text-[#34D399] tabular-nums mt-1">
+              <p className="text-xs font-bold text-[#BFDBFE]">Total Commission</p>
+              <p className="font-mono text-xl sm:text-2xl font-extrabold text-[#A7F3D0] tabular-nums mt-1">
                 {formatCurrency(totalReferralEarnings)}
               </p>
             </div>
@@ -259,10 +259,10 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
             return (
               <div
                 key={tier.tierNumber}
-                className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs flex flex-col overflow-hidden"
+                className="bg-white border border-[#93C5FD] rounded-2xl shadow-xs flex flex-col overflow-hidden"
               >
                 {/* Column Header */}
-                <div className="p-5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                <div className="p-5 border-b border-[#BFDBFE] bg-[#EFF6FF]">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="font-sans text-lg font-bold text-[#0F172A]">
@@ -353,9 +353,9 @@ export function MyTeamView({ onNavigate }: MyTeamViewProps) {
         </div>
 
         {/* Bold Total Team Footer Row */}
-        <div className="bg-white border-2 border-[#0F172A] rounded-2xl px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-[#EFF6FF] border-2 border-[#2563EB] rounded-2xl px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="font-sans text-base sm:text-lg font-extrabold text-[#0F172A] uppercase tracking-tight">
+            <span className="font-sans text-base sm:text-lg font-extrabold text-[#1E3A8A] uppercase tracking-tight">
               Total Team
             </span>
             <span className="text-xs font-bold text-[#64748B]">

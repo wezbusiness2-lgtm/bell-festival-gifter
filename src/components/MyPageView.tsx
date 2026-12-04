@@ -13,16 +13,13 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Loader2,
-  RefreshCw,
   ShieldCheck,
-  Smartphone,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
 import { HERO_IMAGE_URL } from '../data/funds';
-import { PesaJetCollectionInitResult, PesaJetProvider, usePlatform } from '../context/PlatformContext';
+import { usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 import {
   WITHDRAW_TAX_RATE,
@@ -53,7 +50,7 @@ const DEPOSIT_CHANNELS = [
     network: 'AIRTEL',
     label: 'Airtel Money',
     number: '0749494576',
-    accountName: 'LANGOL DENISH OMONDI',
+    accountName: 'LANGOLDENISHOMONDI',
     accentBg: 'bg-[#FEE2E2]',
     accentText: 'text-[#991B1B]',
     accentBorder: 'border-[#FCA5A5]',
@@ -94,10 +91,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     clearJustLoggedIn,
     performDailyCheckIn,
     depositCash,
-    autoWithdrawCash,
-    pesajetConfig,
-    initiatePesaJetDeposit,
-    checkPesaJetDepositStatus,
+    withdrawCash,
   } = usePlatform();
 
   const [bannerImgFailed, setBannerImgFailed] = useState(false);
@@ -115,13 +109,15 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
   // Deposit / Withdraw sheet state
   const [modalMode, setModalMode] = useState<'deposit' | 'withdraw' | null>(null);
-  const [depositChannelMode, setDepositChannelMode] = useState<'auto' | 'manual'>('auto');
-  const [autoProvider, setAutoProvider] = useState<'auto' | PesaJetProvider>('auto');
-  const [withdrawProvider, setWithdrawProvider] = useState<'auto' | PesaJetProvider>('auto');
-  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
-  const [autoSubmitting, setAutoSubmitting] = useState(false);
-  const [activeAutoTx, setActiveAutoTx] = useState<PesaJetCollectionInitResult | null>(null);
-  const [autoStatusLabel, setAutoStatusLabel] = useState<string>('PENDING');
+  const [submittedWithdrawTxId, setSubmittedWithdrawTxId] = useState<string | null>(null);
+  const [submittedWithdrawFallback, setSubmittedWithdrawFallback] = useState<{
+    txId: string;
+    referenceCode: string;
+    requestedAmount: number;
+    taxAmount: number;
+    netAmount: number;
+    destination: string;
+  } | null>(null);
   const [amountInput, setAmountInput] = useState<number>(10000);
   const [methodOrDest, setMethodOrDest] = useState<string>(
     'MTN 0763369392 (AKERA ROGERS)'
@@ -147,44 +143,10 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
   const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
 
-  const pollPesaJetOnce = async (tx: PesaJetCollectionInitResult) => {
-    const statusRes = await checkPesaJetDepositStatus(tx.transactionId);
-    if (!statusRes.ok || !statusRes.data) return;
-    const nextStatus = statusRes.data.status;
-    setAutoStatusLabel(nextStatus);
-    if (nextStatus === 'COMPLETED') {
-      setActionError(null);
-      setActionSuccess(
-        `Payment confirmed! ${formatCurrency(tx.amount)} has been added to your Account Balance.`
-      );
-      setActiveAutoTx(null);
-    } else if (nextStatus === 'FAILED' || nextStatus === 'EXPIRED') {
-      setActionSuccess(null);
-      setActionError(
-        statusRes.data.failureReason ||
-          `Mobile Money payment ${nextStatus.toLowerCase()}. Please try again.`
-      );
-      setActiveAutoTx(null);
-    }
-  };
-
-  useEffect(() => {
-    if (modalMode !== 'deposit' || !activeAutoTx) return;
-    const timer = window.setInterval(() => {
-      void pollPesaJetOnce(activeAutoTx);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [modalMode, activeAutoTx]);
-
   const openModal = (type: 'deposit' | 'withdraw') => {
     setModalMode(type);
-    setDepositChannelMode(pesajetConfig.loaded && !pesajetConfig.configured ? 'manual' : 'auto');
-    setAutoProvider('auto');
-    setWithdrawProvider('auto');
-    setWithdrawSubmitting(false);
-    setAutoSubmitting(false);
-    setActiveAutoTx(null);
-    setAutoStatusLabel('PENDING');
+    setSubmittedWithdrawTxId(null);
+    setSubmittedWithdrawFallback(null);
     setAmountInput(type === 'deposit' ? 10000 : 5000);
     setMethodOrDest(
       type === 'deposit'
@@ -218,27 +180,6 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setActionSuccess(null);
 
     if (modalMode === 'deposit') {
-      if (depositChannelMode === 'auto') {
-        if (activeAutoTx || autoSubmitting) return;
-        setAutoSubmitting(true);
-        const res = await initiatePesaJetDeposit(
-          amountInput,
-          senderPhone,
-          autoProvider === 'auto' ? undefined : autoProvider
-        );
-        setAutoSubmitting(false);
-        if (!res.ok || !res.data) {
-          setActionError(res.error ?? 'Could not send Mobile Money prompt.');
-          return;
-        }
-        setActiveAutoTx(res.data);
-        setAutoStatusLabel(res.data.status);
-        setActionSuccess(
-          `Prompt sent to ${res.data.phoneNumber} (${res.data.provider.toUpperCase()}). Enter your Mobile Money PIN on your phone to approve ${formatCurrency(res.data.amount)}.`
-        );
-        return;
-      }
-
       const res = depositCash(
         amountInput,
         methodOrDest,
@@ -250,34 +191,24 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         return;
       }
       setActionSuccess(
-        `Deposit request for ${formatCurrency(amountInput)} submitted (TxID: ${transactionIdInput.trim().toUpperCase()}). Pending Admin approval.`
+        `Deposit request for ${formatCurrency(amountInput)} sent (TxID: ${transactionIdInput.trim().toUpperCase()}). Pending Admin approval.`
       );
       setTimeout(() => setModalMode(null), 1400);
     } else if (modalMode === 'withdraw') {
-      if (withdrawSubmitting) return;
-      setWithdrawSubmitting(true);
-      const res = await autoWithdrawCash(
-        amountInput,
-        withdrawPasswordInput,
-        withdrawProvider === 'auto' ? undefined : withdrawProvider
-      );
-      setWithdrawSubmitting(false);
+      const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
       if (!res.ok || !res.data) {
         setActionError(res.error ?? 'Withdrawal failed.');
         return;
       }
-      const tax = res.data.taxAmount;
-      const net = res.data.netAmount;
-      if (res.data.mode === 'auto') {
-        setActionSuccess(
-          `Automatic payout sent! ${formatCurrency(net)} dispatched via ${(res.data.provider ?? 'mobile money').toUpperCase()} to ${res.data.phoneNumber ?? methodOrDest} (15% tax: ${formatCurrency(tax)}).`
-        );
-      } else {
-        setActionSuccess(
-          `Withdrawal of ${formatCurrency(amountInput)} queued (15% tax: ${formatCurrency(tax)}, net payout: ${formatCurrency(net)}). Pending Admin payout because automatic gateway keys are not yet configured.`
-        );
-      }
-      setTimeout(() => setModalMode(null), 1800);
+      setSubmittedWithdrawTxId(res.data.txId);
+      setSubmittedWithdrawFallback({
+        ...res.data,
+        destination: methodOrDest,
+      });
+      setWithdrawPasswordInput('');
+      setActionSuccess(
+        `Withdrawal requested (${res.data.referenceCode}). Now Under Review by Admin (9:00 AM – 8:00 PM EAT).`
+      );
     }
   };
 
@@ -295,6 +226,30 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   );
 
   const recentTransactions = activeTransactions.slice(0, 5);
+  const submittedWithdrawTx = useMemo(
+    () =>
+      submittedWithdrawTxId
+        ? activeTransactions.find((tx) => tx.id === submittedWithdrawTxId) ?? null
+        : null,
+    [activeTransactions, submittedWithdrawTxId]
+  );
+  const activePendingWithdraw = useMemo(
+    () =>
+      activeTransactions.find(
+        (tx) => tx.type === 'withdraw' && (tx.status ?? 'approved') === 'pending'
+      ) ?? null,
+    [activeTransactions]
+  );
+  const withdrawPromptStage: 'requested' | 'under_review' | 'completed' | 'rejected' =
+    submittedWithdrawTx
+      ? submittedWithdrawTx.status === 'approved'
+        ? 'completed'
+        : submittedWithdrawTx.status === 'rejected'
+        ? 'rejected'
+        : 'under_review'
+      : submittedWithdrawFallback
+      ? 'under_review'
+      : 'requested';
   const leadVip = activeVips[0];
   const leadVipProgress = leadVip
     ? getVipDayProgress(leadVip.acquiredAt, leadVip.durationDays ?? 90, leadVip.daysCredited)
@@ -325,24 +280,24 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6 pb-28 lg:pb-14">
-      {/* Top Promotional Banner Card (drafted like screenshot) */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#0F172A] text-white">
+      {/* Top Promotional Banner Card */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#1E40AF] bg-gradient-to-r from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] text-white shadow-sm">
         {!bannerImgFailed && (
           <img
             src={HERO_IMAGE_URL}
             alt="Bell Festival Gifter seasonal investment banner"
             referrerPolicy="no-referrer"
             onError={() => setBannerImgFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover opacity-45"
+            className="absolute inset-0 w-full h-full object-cover opacity-30"
           />
         )}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#0F172A]/90 via-[#0F172A]/65 to-[#064E3B]/45"
+          className="absolute inset-0 bg-gradient-to-r from-[#1E3A8A]/90 via-[#1D4ED8]/75 to-[#2563EB]/65"
         />
         <div className="relative z-10 px-5 py-5 sm:px-8 sm:py-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-[#93C5FD]">
+            <p className="text-xs font-medium text-[#BFDBFE]">
               Seasonal Yield · Steady Daily Earnings · Grow Together
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold leading-tight text-white">
@@ -356,7 +311,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               <button
                 type="button"
                 onClick={() => onNavigate('register')}
-                className="px-4 py-2 rounded-xl bg-white text-[#0F172A] text-xs font-semibold hover:bg-[#F8FAFC] transition-colors whitespace-nowrap cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white text-[#1E3A8A] text-xs font-semibold hover:bg-[#EFF6FF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 Register / Log In
               </button>
@@ -364,7 +319,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             <button
               type="button"
               onClick={() => onNavigate('vip-plan')}
-              className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors whitespace-nowrap cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-white text-[#1D4ED8] text-xs font-bold hover:bg-[#EFF6FF] transition-colors whitespace-nowrap cursor-pointer shadow-xs"
             >
               Explore Vip plan
             </button>
@@ -373,9 +328,9 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
       </section>
 
       {!isAuthenticated && (
-        <section className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-[#0F172A]">
+            <p className="text-sm font-bold text-[#1E3A8A]">
               Register or Log In to activate plans, deposit, and withdraw
             </p>
             <p className="text-xs text-[#475569] mt-0.5">
@@ -386,7 +341,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="px-3.5 py-2 rounded-xl border border-[#BFDBFE] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-[#93C5FD] bg-white text-xs font-semibold text-[#1E3A8A] hover:bg-[#DBEAFE] cursor-pointer"
             >
               Log In
             </button>
@@ -402,12 +357,12 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
       )}
 
       {/* My Bell Bar: Active VIP Alert & Live Status */}
-      <section className="bg-white border-2 border-[#0F172A] rounded-2xl shadow-sm overflow-hidden">
+      <section className="bg-white border-2 border-[#2563EB] rounded-2xl shadow-sm overflow-hidden">
         <button
           type="button"
           onClick={() => setBellExpanded((prev) => !prev)}
           aria-expanded={bellExpanded}
-          className="w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F8FAFC] transition-colors cursor-pointer min-h-[60px]"
+          className="w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left bg-gradient-to-r from-[#EFF6FF] to-white hover:from-[#DBEAFE]/70 hover:to-[#EFF6FF]/40 transition-colors cursor-pointer min-h-[60px]"
         >
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="relative w-11 h-11 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -421,7 +376,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-sm font-extrabold uppercase tracking-wide text-[#2563EB]">
+                <span className="text-sm font-extrabold uppercase tracking-wide text-[#1D4ED8]">
                   My Bell
                 </span>
                 <span className="text-sm font-extrabold text-[#0F172A]">
@@ -430,7 +385,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     : 'No Active VIP Plan'}
                 </span>
               </div>
-              <p className="text-xs font-bold text-[#0F172A] truncate mt-0.5 font-mono">
+              <p className="text-xs font-bold text-[#1E3A8A] truncate mt-0.5 font-mono">
                 {leadVip && leadVipProgress
                   ? `${leadVip.fundName} · Paid ${leadVipProgress.paidDays}/${leadVip.durationDays ?? 90}d · +${formatCurrency(leadVip.dailyEarnings ?? Math.round(leadVip.principalAmount * 0.25))} at 00:00 EAT`
                   : 'Tap to explore VIP plans earning 25% daily at 00:00 Uganda Time.'}
@@ -438,7 +393,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             </div>
           </div>
 
-          <span className="w-9 h-9 rounded-lg bg-[#0F172A] text-white flex items-center justify-center shrink-0">
+          <span className="w-9 h-9 rounded-lg bg-[#2563EB] text-white flex items-center justify-center shrink-0">
             {bellExpanded ? (
               <ChevronUp className="w-4 h-4 stroke-[2.5]" />
             ) : (
@@ -448,7 +403,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         </button>
 
         {bellExpanded && (
-          <div className="border-t-2 border-[#0F172A] bg-[#F8FAFC] px-4 sm:px-5 py-4 space-y-3">
+          <div className="border-t-2 border-[#2563EB] bg-[#EFF6FF] px-4 sm:px-5 py-4 space-y-3">
             {activeVips.length === 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs font-bold text-[#0F172A]">
@@ -530,7 +485,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
       </section>
 
       {/* Daily Check-In (Once a Day · UGX 300) */}
-      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+      <section className="bg-white border border-[#93C5FD] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
             <span
@@ -600,57 +555,57 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
       {/* KPI Cards: Account Balance, Today's Earnings & Total Withdraw */}
       <section className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-6">
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
+        <div className="bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-medium text-[#DBEAFE]">
               Account Balance
             </span>
-            <Wallet className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
+            <Wallet className="w-5 h-5 text-[#BFDBFE] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3 sm:mt-4">
-            <p className="font-mono text-xl sm:text-3xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-xl sm:text-3xl font-bold text-white tabular-nums">
               {formatCurrency(activeInvestor.cashBalance)}
             </p>
-            <p className="mt-1.5 text-xs text-[#64748B]">
+            <p className="mt-1.5 text-xs text-[#BFDBFE]">
               Available wallet balance
             </p>
           </div>
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
+        <div className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">
               Today&apos;s Earnings
             </span>
             <TrendingUp className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3 sm:mt-4">
-            <p className="font-mono text-xl sm:text-3xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-xl sm:text-3xl font-bold text-[#1E3A8A] tabular-nums">
               {formatCurrency(activeInvestor.todayEarnings)}
             </p>
-            <p className="mt-1.5 text-xs text-[#64748B]">
+            <p className="mt-1.5 text-xs text-[#1E40AF]/80">
               {expectedDailyIncome > 0
                 ? `Next 00:00 Uganda Time: +${formatCurrency(expectedDailyIncome)} in ${ugandaTime.countdownLabel}`
                 : 'Daily income posts automatically at 00:00 Uganda Time (EAT).'}
             </p>
-            <p className="mt-0.5 text-[11px] font-mono text-[#64748B] tabular-nums">
+            <p className="mt-0.5 text-[11px] font-mono text-[#2563EB] tabular-nums">
               Uganda Time: {ugandaTime.timeLabel}
             </p>
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
+        <div className="col-span-2 sm:col-span-1 bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2">
-            <span className="text-xs sm:text-sm font-medium text-[#475569]">
+            <span className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">
               Total Withdraw
             </span>
-            <ArrowUpFromLine className="w-5 h-5 text-[#059669] shrink-0" aria-hidden="true" />
+            <ArrowUpFromLine className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
           </div>
           <div className="mt-3 sm:mt-4">
-            <p className="font-mono text-xl sm:text-3xl font-bold text-[#0F172A] tabular-nums">
+            <p className="font-mono text-xl sm:text-3xl font-bold text-[#1E3A8A] tabular-nums">
               {formatCurrency(totalWithdraw)}
             </p>
-            <p className="mt-1.5 text-xs text-[#64748B]">
+            <p className="mt-1.5 text-xs text-[#1E40AF]/80">
               {totalWithdraw > 0
                 ? 'Cumulative completed withdrawals.'
                 : 'No completed withdrawals yet.'}
@@ -664,30 +619,30 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         <button
           type="button"
           onClick={() => openModal('deposit')}
-          className="bg-white border border-[#E2E8F0] rounded-2xl px-4 py-4 sm:py-5 shadow-xs flex items-center justify-center gap-3 hover:bg-[#F8FAFC] active:scale-[0.99] transition-all cursor-pointer min-h-[56px]"
+          className="bg-white border border-[#93C5FD] rounded-2xl px-4 py-4 sm:py-5 shadow-xs flex items-center justify-center gap-3 hover:bg-[#EFF6FF] active:scale-[0.99] transition-all cursor-pointer min-h-[56px]"
         >
-          <span className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center shrink-0">
             <ArrowDownToLine className="w-5 h-5" />
           </span>
-          <span className="text-sm sm:text-base font-semibold text-[#0F172A]">Deposit</span>
+          <span className="text-sm sm:text-base font-semibold text-[#1E3A8A]">Deposit</span>
         </button>
 
         <button
           type="button"
           onClick={() => openModal('withdraw')}
-          className="bg-white border border-[#E2E8F0] rounded-2xl px-4 py-4 sm:py-5 shadow-xs flex items-center justify-center gap-3 hover:bg-[#F8FAFC] active:scale-[0.99] transition-all cursor-pointer min-h-[56px]"
+          className="bg-white border border-[#93C5FD] rounded-2xl px-4 py-4 sm:py-5 shadow-xs flex items-center justify-center gap-3 hover:bg-[#EFF6FF] active:scale-[0.99] transition-all cursor-pointer min-h-[56px]"
         >
           <span
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
               hasActiveBell
-                ? 'bg-[#EFF6FF] text-[#2563EB]'
-                : 'bg-[#F1F5F9] text-[#64748B]'
+                ? 'bg-[#DBEAFE] text-[#1D4ED8]'
+                : 'bg-[#EFF6FF] text-[#64748B]'
             }`}
           >
             <ArrowUpFromLine className="w-5 h-5" />
           </span>
           <span className="text-left">
-            <span className="block text-sm sm:text-base font-semibold text-[#0F172A]">
+            <span className="block text-sm sm:text-base font-semibold text-[#1E3A8A]">
               Withdraw
             </span>
             {!hasActiveBell && (
@@ -716,7 +671,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             </button>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
+          <div className="bg-white border border-[#93C5FD] rounded-2xl shadow-xs overflow-hidden">
             {activeHoldings.length === 0 ? (
               <div className="px-6 py-10 text-center space-y-3">
                 <p className="text-sm text-[#64748B]">
@@ -777,7 +732,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             </button>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden">
+          <div className="bg-white border border-[#93C5FD] rounded-2xl shadow-xs overflow-hidden">
             {recentTransactions.length === 0 ? (
               <div className="px-6 py-10 text-center">
                 <p className="text-sm text-[#64748B]">
@@ -802,14 +757,26 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                           {isApprovalTx && (
                             <span
                               className={`text-[11px] font-bold ${
-                                status === 'pending'
+                                tx.type === 'withdraw'
+                                  ? status === 'pending'
+                                    ? 'text-[#2563EB]'
+                                    : status === 'rejected'
+                                    ? 'text-[#DC2626]'
+                                    : 'text-[#059669]'
+                                  : status === 'pending'
                                   ? 'text-[#B45309]'
                                   : status === 'rejected'
                                   ? 'text-[#B91C1C]'
                                   : 'text-[#059669]'
                               }`}
                             >
-                              {status === 'pending'
+                              {tx.type === 'withdraw'
+                                ? status === 'pending'
+                                  ? 'Under Review'
+                                  : status === 'rejected'
+                                  ? 'Rejected'
+                                  : 'Completed'
+                                : status === 'pending'
                                 ? 'Pending Approval'
                                 : status === 'rejected'
                                 ? 'Rejected'
@@ -873,6 +840,181 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             </div>
 
             <form onSubmit={handleConfirmAction} className="space-y-4">
+              {modalMode === 'withdraw' && (
+                <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    {/* Stage 1: Requested (Red) */}
+                    <div
+                      className={`rounded-lg border px-2 py-2 text-center transition-colors ${
+                        withdrawPromptStage === 'requested'
+                          ? 'bg-[#FEF2F2] border-[#DC2626] text-[#DC2626] ring-1 ring-[#DC2626]'
+                          : 'bg-[#FEF2F2]/70 border-[#FECACA] text-[#DC2626]'
+                      }`}
+                    >
+                      <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#DC2626] text-white text-[10px] font-bold mb-1">
+                        {withdrawPromptStage === 'requested' ? '1' : '✓'}
+                      </span>
+                      <p className="text-[11px] font-bold leading-tight">Requested</p>
+                    </div>
+
+                    {/* Stage 2: Under Review (Blue) */}
+                    <div
+                      className={`rounded-lg border px-2 py-2 text-center transition-colors ${
+                        withdrawPromptStage === 'under_review'
+                          ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8] ring-1 ring-[#2563EB]'
+                          : withdrawPromptStage === 'completed'
+                          ? 'bg-[#EFF6FF]/70 border-[#BFDBFE] text-[#2563EB]'
+                          : 'bg-white border-[#BFDBFE] text-[#2563EB]/75'
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold mb-1 ${
+                          withdrawPromptStage === 'under_review' ||
+                          withdrawPromptStage === 'completed'
+                            ? 'bg-[#2563EB] text-white'
+                            : 'bg-[#DBEAFE] text-[#2563EB]'
+                        }`}
+                      >
+                        {withdrawPromptStage === 'completed' ? '✓' : '2'}
+                      </span>
+                      <p className="text-[11px] font-bold leading-tight">Under Review</p>
+                    </div>
+
+                    {/* Stage 3: Completed (Green) */}
+                    <div
+                      className={`rounded-lg border px-2 py-2 text-center transition-colors ${
+                        withdrawPromptStage === 'completed'
+                          ? 'bg-[#ECFDF5] border-[#059669] text-[#047857] ring-1 ring-[#059669]'
+                          : 'bg-white border-[#A7F3D0] text-[#059669]/75'
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold mb-1 ${
+                          withdrawPromptStage === 'completed'
+                            ? 'bg-[#059669] text-white'
+                            : 'bg-[#D1FAE5] text-[#059669]'
+                        }`}
+                      >
+                        {withdrawPromptStage === 'completed' ? '✓' : '3'}
+                      </span>
+                      <p className="text-[11px] font-bold leading-tight">Completed</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {modalMode === 'withdraw' && (submittedWithdrawTx || submittedWithdrawFallback) ? (
+                <div className="space-y-4">
+                  <div
+                    className={`rounded-xl border p-4 space-y-2 ${
+                      withdrawPromptStage === 'completed'
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                        : withdrawPromptStage === 'rejected'
+                        ? 'bg-[#FEF2F2] border-[#FECACA]'
+                        : 'bg-[#EFF6FF] border-[#BFDBFE]'
+                    }`}
+                  >
+                    <p
+                      className={`text-xs font-bold ${
+                        withdrawPromptStage === 'completed'
+                          ? 'text-[#047857]'
+                          : withdrawPromptStage === 'rejected'
+                          ? 'text-[#B91C1C]'
+                          : 'text-[#1D4ED8]'
+                      }`}
+                    >
+                      {withdrawPromptStage === 'completed'
+                        ? 'Completed — Withdrawal Approved'
+                        : withdrawPromptStage === 'rejected'
+                        ? 'Rejected — Amount Refunded to Balance'
+                        : 'Under Review by Admin (9:00 AM – 8:00 PM EAT)'}
+                    </p>
+                    <p className="text-xs text-[#334155] leading-relaxed">
+                      {withdrawPromptStage === 'completed'
+                        ? 'Your payout has been approved and marked completed by Admin.'
+                        : withdrawPromptStage === 'rejected'
+                        ? 'This withdrawal request was rejected and the full requested amount was returned to your balance.'
+                        : 'Your withdrawal request has been received. Status updates automatically to Completed once Admin approves.'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#64748B]">Reference</span>
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        {submittedWithdrawTx?.referenceCode ?? submittedWithdrawFallback?.referenceCode}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#64748B]">Requested</span>
+                      <span className="font-mono font-semibold text-[#DC2626] tabular-nums">
+                        {formatCurrency(
+                          submittedWithdrawTx?.amount ??
+                            submittedWithdrawFallback?.requestedAmount ??
+                            0
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#64748B]">15% Tax</span>
+                      <span className="font-mono font-semibold text-[#B45309] tabular-nums">
+                        -
+                        {formatCurrency(
+                          submittedWithdrawTx?.taxAmount ??
+                            submittedWithdrawFallback?.taxAmount ??
+                            0
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-[#E2E8F0] font-bold">
+                      <span className="text-[#0F172A]">Net Payout</span>
+                      <span className="font-mono text-[#059669] tabular-nums">
+                        {formatCurrency(
+                          submittedWithdrawTx?.netAmount ??
+                            submittedWithdrawFallback?.netAmount ??
+                            0
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    {todayWithdrawCount < maxDailyWithdrawals && withdrawalWindow.isOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubmittedWithdrawTxId(null);
+                          setSubmittedWithdrawFallback(null);
+                          setActionError(null);
+                          setActionSuccess(null);
+                        }}
+                        className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        New Request
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setModalMode(null)}
+                      className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+              {modalMode === 'withdraw' && activePendingWithdraw && (
+                <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#1D4ED8]">
+                    Latest withdrawal ({activePendingWithdraw.referenceCode ?? 'WDR'}) is Under Review
+                  </span>
+                  <span className="font-mono font-bold text-[#1D4ED8] tabular-nums">
+                    {formatCurrency(activePendingWithdraw.netAmount ?? activePendingWithdraw.amount)}
+                  </span>
+                </div>
+              )}
+
               {modalMode === 'withdraw' && !hasActiveBell && (
                 <div
                   role="alert"
@@ -896,7 +1038,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                       setModalMode(null);
                       onNavigate('vip-plan');
                     }}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B] transition-colors cursor-pointer"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] transition-colors cursor-pointer"
                   >
                     Choose Vip plan
                   </button>
@@ -947,40 +1089,44 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               {modalMode === 'withdraw' && (
                 <div
                   className={`rounded-xl border p-3.5 flex items-start gap-2.5 ${
-                    todayWithdrawCount < maxDailyWithdrawals
+                    withdrawalWindow.isOpen && todayWithdrawCount < maxDailyWithdrawals
                       ? 'bg-[#ECFDF5] border-[#A7F3D0]'
                       : 'bg-[#FEF2F2] border-[#FECACA]'
                   }`}
                 >
                   <Clock
                     className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      todayWithdrawCount < maxDailyWithdrawals ? 'text-[#059669]' : 'text-[#B91C1C]'
+                      withdrawalWindow.isOpen && todayWithdrawCount < maxDailyWithdrawals
+                        ? 'text-[#059669]'
+                        : 'text-[#B91C1C]'
                     }`}
                     aria-hidden="true"
                   />
                   <div className="space-y-0.5">
                     <p
                       className={`text-xs font-bold ${
-                        todayWithdrawCount < maxDailyWithdrawals
+                        withdrawalWindow.isOpen && todayWithdrawCount < maxDailyWithdrawals
                           ? 'text-[#065F46]'
                           : 'text-[#991B1B]'
                       }`}
                     >
-                      24-Hour Automatic Withdrawals ·{' '}
-                      {todayWithdrawCount < maxDailyWithdrawals
+                      Admin Approved Withdrawals (9:00 AM – 8:00 PM EAT) ·{' '}
+                      {!withdrawalWindow.isOpen
+                        ? 'Closed Now'
+                        : todayWithdrawCount < maxDailyWithdrawals
                         ? `${maxDailyWithdrawals - todayWithdrawCount} of ${maxDailyWithdrawals} left today`
                         : 'Daily Limit Reached (2/2 Used)'}
                     </p>
                     <p
                       className={`text-[11px] leading-relaxed ${
-                        todayWithdrawCount < maxDailyWithdrawals
+                        withdrawalWindow.isOpen && todayWithdrawCount < maxDailyWithdrawals
                           ? 'text-[#065F46]/90'
                           : 'text-[#991B1B]/90'
                       }`}
                     >
-                      Current Uganda time: {withdrawalWindow.currentTimeLabel}. Withdrawals run
-                      automatically 24 hours a day (max {maxDailyWithdrawals} per day, resets 00:00
-                      EAT). 15% tax applies.
+                      Current Uganda time: {withdrawalWindow.currentTimeLabel}. Withdrawals are
+                      reviewed and approved by Admin from 9:00 AM to 8:00 PM EAT (max{' '}
+                      {maxDailyWithdrawals} per day, resets 00:00 EAT). 15% tax applies.
                     </p>
                   </div>
                 </div>
@@ -1048,7 +1194,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     </span>
                   </div>
                   <div className="flex items-center justify-between pt-1.5 border-t border-[#E2E8F0] font-bold text-[#0F172A]">
-                    <span>Instant Net Payout</span>
+                    <span>Net Payout After Tax</span>
                     <span className="font-mono text-[#059669] tabular-nums">
                       {formatCurrency(withdrawNetAmount)}
                     </span>
@@ -1056,278 +1202,142 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 </div>
               )}
 
-              <div>
-                {modalMode === 'deposit' && (
-                  <div className="grid grid-cols-2 gap-2 mb-4 p-1 bg-[#F1F5F9] rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDepositChannelMode('auto');
-                        setActionError(null);
-                        setActionSuccess(null);
-                      }}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                        depositChannelMode === 'auto'
-                          ? 'bg-white text-[#0F172A] shadow-xs'
-                          : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      Auto Mobile Money
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDepositChannelMode('manual');
-                        setActiveAutoTx(null);
-                        setActionError(null);
-                        setActionSuccess(null);
-                      }}
-                      className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                        depositChannelMode === 'manual'
-                          ? 'bg-white text-[#0F172A] shadow-xs'
-                          : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      Manual MoMo Transfer
-                    </button>
-                  </div>
-                )}
+              {modalMode === 'deposit' && (
+                <div>
+                  <label
+                    htmlFor="deposit-sender-phone"
+                    className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                  >
+                    Phone Number
+                  </label>
+                  <input
+                    id="deposit-sender-phone"
+                    type="tel"
+                    required
+                    value={senderPhone}
+                    onChange={(e) => setSenderPhone(e.target.value)}
+                    placeholder="e.g., 0772123456"
+                    className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                  />
+                </div>
+              )}
 
+              <div>
                 <label
                   htmlFor={modalMode === 'deposit' ? undefined : 'wallet-dest'}
                   className="block text-xs font-medium text-[#0F172A] mb-1.5"
                 >
                   {modalMode === 'deposit'
-                    ? depositChannelMode === 'auto'
-                      ? 'Instant Mobile Money Prompt (PesaJet)'
-                      : 'Select Deposit Number (Send Money To)'
+                    ? 'Deposit Gateway (Send Money To)'
                     : 'Destination Phone / Account'}
                 </label>
-                {modalMode === 'deposit' && depositChannelMode === 'auto' ? (
-                  <div className="space-y-3.5">
-                    {pesajetConfig.loaded && !pesajetConfig.configured && (
-                      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E] space-y-1.5">
-                        <p className="font-bold">Gateway Keys Pending Setup</p>
-                        <p>
-                          Automatic Mobile Money is waiting for PesaJet keys (`PESAJET_API_KEY`) on
-                          the server. You can switch to Manual MoMo Transfer right now.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setDepositChannelMode('manual')}
-                          className="font-semibold text-[#2563EB] hover:underline cursor-pointer"
-                        >
-                          Switch to Manual MoMo Transfer
-                        </button>
-                      </div>
-                    )}
-
-                    <div>
-                      <span className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                        Mobile Money Network
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { id: 'auto', label: 'Auto-Detect' },
-                            { id: 'mtn', label: 'MTN MoMo' },
-                            { id: 'airtel', label: 'Airtel Money' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={Boolean(activeAutoTx)}
-                            onClick={() => setAutoProvider(opt.id)}
-                            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
-                              autoProvider === opt.id
-                                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                                : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
+                {modalMode === 'deposit' ? (
+                  <div className="space-y-3">
+                    <div className="space-y-2.5">
+                      {DEPOSIT_CHANNELS.map((channel) => {
+                        const channelValue = `${channel.network} ${channel.number} (${channel.accountName})`;
+                        const isSelected = methodOrDest === channelValue;
+                        return (
+                          <div
+                            key={channel.id}
+                            onClick={() => setMethodOrDest(channelValue)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setMethodOrDest(channelValue);
+                              }
+                            }}
+                            className={`rounded-xl border p-3.5 transition-colors cursor-pointer flex items-center justify-between gap-3 ${
+                              isSelected
+                                ? 'border-[#2563EB] bg-[#EFF6FF]/60 ring-1 ring-[#2563EB]'
+                                : 'border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white'
                             }`}
                           >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${channel.accentBg} ${channel.accentText} ${channel.accentBorder}`}
+                                >
+                                  {channel.network}
+                                </span>
+                                <span className="font-mono text-sm font-bold text-[#0F172A] tabular-nums">
+                                  {channel.number}
+                                </span>
+                              </div>
+                              <p className="text-xs font-bold text-[#0F172A] truncate">
+                                ({channel.accountName})
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMethodOrDest(channelValue);
+                                handleCopyDepositNumber(channel.id, channel.number);
+                              }}
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            >
+                              {copiedDepositId === channel.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Copy
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
 
                     <div>
                       <label
-                        htmlFor="deposit-auto-phone"
+                        htmlFor="deposit-tx-id"
                         className="block text-xs font-medium text-[#0F172A] mb-1.5"
                       >
-                        Your Mobile Money Phone Number
+                        Deposit Transaction ID
                       </label>
-                      <div className="relative">
-                        <Smartphone
-                          className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2"
-                          aria-hidden="true"
-                        />
-                        <input
-                          id="deposit-auto-phone"
-                          type="tel"
-                          required
-                          disabled={Boolean(activeAutoTx)}
-                          value={senderPhone}
-                          onChange={(e) => setSenderPhone(e.target.value)}
-                          placeholder="e.g., 0772123456 or 0701123456"
-                          className="w-full pl-10 pr-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB] disabled:opacity-60"
-                        />
-                      </div>
+                      <input
+                        id="deposit-tx-id"
+                        type="text"
+                        required
+                        minLength={4}
+                        value={transactionIdInput}
+                        onChange={(e) => setTransactionIdInput(e.target.value)}
+                        placeholder="Enter Mobile Money Transaction ID"
+                        className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                      />
                     </div>
 
-                    {activeAutoTx && (
-                      <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-2 text-xs font-bold text-[#1E3A8A]">
-                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                            Waiting for PIN confirmation ({autoStatusLabel})
-                          </span>
-                          <span className="font-mono text-[11px] font-bold text-[#2563EB]">
-                            {activeAutoTx.provider.toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#1E40AF] leading-relaxed">
-                          Check your phone ({activeAutoTx.phoneNumber}) and enter your Mobile Money
-                          PIN to approve {formatCurrency(activeAutoTx.amount)}. Your wallet updates
-                          automatically once confirmed.
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void pollPesaJetOnce(activeAutoTx)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#BFDBFE] text-xs font-semibold text-[#1E3A8A] hover:bg-[#F8FAFC] cursor-pointer"
-                          >
-                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                            Check Status Now
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveAutoTx(null);
-                              setActionSuccess(null);
-                              setActionError(null);
-                            }}
-                            className="px-3 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:text-[#0F172A] cursor-pointer"
-                          >
-                            Cancel / Try Another
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <p className="text-[11px] text-[#64748B] leading-relaxed">
-                      Receive an instant MTN or Airtel Mobile Money prompt directly on your phone.
-                      As soon as you enter your PIN, your Account Balance credits automatically.
-                    </p>
-                  </div>
-                ) : modalMode === 'deposit' ? (
-                  <div className="space-y-2.5">
-                    {DEPOSIT_CHANNELS.map((channel) => {
-                      const channelValue = `${channel.network} ${channel.number} (${channel.accountName})`;
-                      const isSelected = methodOrDest === channelValue;
-                      return (
-                        <div
-                          key={channel.id}
-                          onClick={() => setMethodOrDest(channelValue)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setMethodOrDest(channelValue);
-                            }
-                          }}
-                          className={`rounded-xl border p-3.5 transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'border-[#2563EB] bg-[#EFF6FF]/60 ring-1 ring-[#2563EB]'
-                              : 'border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white'
-                          }`}
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${channel.accentBg} ${channel.accentText} ${channel.accentBorder}`}
-                              >
-                                {channel.network}
-                              </span>
-                              <span className="font-mono text-sm font-bold text-[#0F172A] tabular-nums">
-                                {channel.number}
-                              </span>
-                            </div>
-                            <p className="text-xs font-bold text-[#0F172A] truncate">
-                              {channel.accountName}
-                            </p>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setMethodOrDest(channelValue);
-                              handleCopyDepositNumber(channel.id, channel.number);
-                            }}
-                            className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                          >
-                            {copiedDepositId === channel.id ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
-                                Copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                Copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-
-                    <div className="pt-1 space-y-3">
-                      <div>
-                        <label
-                          htmlFor="deposit-sender-phone"
-                          className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                        >
-                          Your Phone Number Used to Deposit
-                        </label>
-                        <input
-                          id="deposit-sender-phone"
-                          type="tel"
-                          required
-                          value={senderPhone}
-                          onChange={(e) => setSenderPhone(e.target.value)}
-                          placeholder="e.g., 0772123456"
-                          className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="deposit-tx-id"
-                          className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                        >
-                          Transaction ID
-                        </label>
-                        <input
-                          id="deposit-tx-id"
-                          type="text"
-                          required
-                          minLength={4}
-                          value={transactionIdInput}
-                          onChange={(e) => setTransactionIdInput(e.target.value)}
-                          placeholder="Enter Mobile Money Transaction ID"
-                          className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                        />
-                      </div>
+                    <div>
+                      <label
+                        htmlFor="deposit-confirm-phone"
+                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                      >
+                        Phone Number
+                      </label>
+                      <input
+                        id="deposit-confirm-phone"
+                        type="tel"
+                        required
+                        value={senderPhone}
+                        onChange={(e) => setSenderPhone(e.target.value)}
+                        placeholder="Confirm phone number used to deposit"
+                        className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                      />
                     </div>
 
                     <p className="text-[11px] text-[#64748B] leading-relaxed">
-                      Send at least UGX 10,000 to the selected MTN or Airtel number above, enter your
-                      sender phone number and Transaction ID, then submit for Admin approval. Your
-                      balance updates once Admin approves.
+                      Send at least UGX 10,000 manually via MTN 0763369392 (AKERA ROGERS) or AIRTEL
+                      0749494576 (LANGOLDENISHOMONDI), enter your Deposit Transaction ID and phone
+                      number, then click Send for Admin approval.
                     </p>
                   </div>
                 ) : (
@@ -1374,35 +1384,6 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     />
 
                     <div>
-                      <span className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                        Payout Mobile Money Network
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { id: 'auto', label: 'Auto-Detect' },
-                            { id: 'mtn', label: 'MTN MoMo' },
-                            { id: 'airtel', label: 'Airtel Money' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={withdrawSubmitting}
-                            onClick={() => setWithdrawProvider(opt.id)}
-                            className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
-                              withdrawProvider === opt.id
-                                ? 'border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]'
-                                : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
                       <label
                         htmlFor="wallet-withdraw-password"
                         className="block text-xs font-medium text-[#0F172A] mb-1.5"
@@ -1415,7 +1396,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                           type={showWithdrawPassword ? 'text' : 'password'}
                           required
                           minLength={4}
-                          disabled={!isWithdrawalAccountBound || withdrawSubmitting}
+                          disabled={!isWithdrawalAccountBound}
                           value={withdrawPasswordInput}
                           onChange={(e) => setWithdrawPasswordInput(e.target.value)}
                           placeholder={
@@ -1468,54 +1449,40 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               <button
                 type="submit"
                 disabled={
-                  (modalMode === 'deposit' &&
-                    depositChannelMode === 'auto' &&
-                    (autoSubmitting ||
-                      Boolean(activeAutoTx) ||
-                      (pesajetConfig.loaded && !pesajetConfig.configured))) ||
-                  (modalMode === 'withdraw' &&
-                    (withdrawSubmitting ||
-                      !hasActiveBell ||
-                      Boolean(activeInvestor.withdrawFrozen) ||
-                      !isWithdrawalAccountBound ||
-                      todayWithdrawCount >= maxDailyWithdrawals))
+                  modalMode === 'withdraw' &&
+                  (!withdrawalWindow.isOpen ||
+                    !hasActiveBell ||
+                    Boolean(activeInvestor.withdrawFrozen) ||
+                    !isWithdrawalAccountBound ||
+                    todayWithdrawCount >= maxDailyWithdrawals)
                 }
                 className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] ${
-                  (modalMode === 'deposit' &&
-                    depositChannelMode === 'auto' &&
-                    (autoSubmitting ||
-                      Boolean(activeAutoTx) ||
-                      (pesajetConfig.loaded && !pesajetConfig.configured))) ||
-                  (modalMode === 'withdraw' &&
-                    (withdrawSubmitting ||
-                      !hasActiveBell ||
-                      Boolean(activeInvestor.withdrawFrozen) ||
-                      !isWithdrawalAccountBound ||
-                      todayWithdrawCount >= maxDailyWithdrawals))
+                  modalMode === 'withdraw' &&
+                  (!withdrawalWindow.isOpen ||
+                    !hasActiveBell ||
+                    Boolean(activeInvestor.withdrawFrozen) ||
+                    !isWithdrawalAccountBound ||
+                    todayWithdrawCount >= maxDailyWithdrawals)
                     ? 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
                     : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer'
                 }`}
               >
                 {modalMode === 'deposit'
-                  ? depositChannelMode === 'auto'
-                    ? autoSubmitting
-                      ? 'Sending Mobile Money Prompt...'
-                      : activeAutoTx
-                      ? 'Waiting for Phone Confirmation...'
-                      : `Pay Instantly via Mobile Money (${formatCurrency(amountInput)})`
-                    : `Submit Deposit for Approval (${formatCurrency(amountInput)})`
-                  : withdrawSubmitting
-                  ? 'Sending Automatic Payout...'
+                  ? `Send Deposit (${formatCurrency(amountInput)})`
                   : activeInvestor.withdrawFrozen
                   ? 'Withdrawals Frozen on Account'
                   : !isWithdrawalAccountBound
                   ? 'Bind Account in My account First'
                   : !hasActiveBell
                   ? 'Withdrawal Locked (Active Bell Required)'
+                  : !withdrawalWindow.isOpen
+                  ? 'Withdrawals Open 9:00 AM – 8:00 PM EAT'
                   : todayWithdrawCount >= maxDailyWithdrawals
                   ? `Daily Limit Reached (${maxDailyWithdrawals}/${maxDailyWithdrawals} Today)`
-                  : `Withdraw Instantly (${formatCurrency(withdrawNetAmount)} Net)`}
+                  : `Submit Withdrawal for Approval (${formatCurrency(withdrawNetAmount)} Net)`}
               </button>
+                </>
+              )}
             </form>
           </div>
         </div>
