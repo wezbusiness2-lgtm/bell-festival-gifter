@@ -295,7 +295,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-r from-[#1E3A8A]/90 via-[#1D4ED8]/75 to-[#2563EB]/65"
         />
-        <div className="relative z-10 px-5 py-5 sm:px-8 sm:py-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="relative z-10 px-5 py-4 sm:px-7 sm:py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="space-y-1">
             <p className="text-xs font-medium text-[#BFDBFE]">
               Seasonal Yield · Steady Daily Earnings · Grow Together
@@ -614,44 +614,51 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         </div>
       </section>
 
-      {/* Two-Column Action Buttons: DEPOSIT & WITHDRAW (Bigger & Bold) */}
+      {/* Two-Column Action Buttons: DEPOSIT & WITHDRAW (Extra Large & Bold) */}
       <section className="grid grid-cols-2 gap-3.5 sm:gap-6">
         <button
           type="button"
           onClick={() => openModal('deposit')}
-          className="bg-gradient-to-br from-[#1E40AF] via-[#1D4ED8] to-[#2563EB] border-2 border-[#1E3A8A] text-white rounded-2xl px-4 sm:px-6 py-6 sm:py-7 shadow-md flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-4 hover:from-[#1E3A8A] hover:to-[#1D4ED8] active:scale-[0.99] transition-all cursor-pointer min-h-[96px] sm:min-h-[104px]"
+          className="bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border-2 border-[#1E3A8A] text-white rounded-2xl px-4 sm:px-6 py-7 sm:py-8 shadow-lg flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 hover:from-[#1E40AF] hover:to-[#1D4ED8] active:scale-[0.99] transition-all cursor-pointer min-h-[116px] sm:min-h-[124px]"
         >
-          <span className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/20 border border-white/30 text-white flex items-center justify-center shrink-0">
-            <ArrowDownToLine className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.5]" />
+          <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 border border-white/35 text-white flex items-center justify-center shrink-0">
+            <ArrowDownToLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
           </span>
-          <span className="text-lg sm:text-2xl font-extrabold tracking-wider uppercase text-white">
-            DEPOSIT
+          <span className="text-center sm:text-left">
+            <span className="block text-xl sm:text-3xl font-black tracking-wider uppercase text-white leading-none">
+              DEPOSIT
+            </span>
+            <span className="block text-[11px] sm:text-xs font-semibold text-[#DBEAFE] mt-1">
+              Add funds via Mobile Money
+            </span>
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => openModal('withdraw')}
-          className="bg-white border-2 border-[#2563EB] rounded-2xl px-4 sm:px-6 py-6 sm:py-7 shadow-md flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-4 hover:bg-[#EFF6FF] active:scale-[0.99] transition-all cursor-pointer min-h-[96px] sm:min-h-[104px]"
+          className="bg-white border-2 border-[#2563EB] rounded-2xl px-4 sm:px-6 py-7 sm:py-8 shadow-lg flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 hover:bg-[#EFF6FF] active:scale-[0.99] transition-all cursor-pointer min-h-[116px] sm:min-h-[124px]"
         >
           <span
-            className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 ${
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 ${
               hasActiveBell
                 ? 'bg-[#2563EB] text-white'
                 : 'bg-[#DBEAFE] text-[#1D4ED8]'
             }`}
           >
-            <ArrowUpFromLine className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.5]" />
+            <ArrowUpFromLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
           </span>
           <span className="text-center sm:text-left">
-            <span className="block text-lg sm:text-2xl font-extrabold tracking-wider uppercase text-[#1E3A8A]">
+            <span className="block text-xl sm:text-3xl font-black tracking-wider uppercase text-[#1E3A8A] leading-none">
               WITHDRAW
             </span>
-            {!hasActiveBell && (
-              <span className="block text-[11px] font-bold text-[#B45309] mt-0.5">
-                Active Bell required
-              </span>
-            )}
+            <span
+              className={`block text-[11px] sm:text-xs font-bold mt-1 ${
+                hasActiveBell ? 'text-[#2563EB]' : 'text-[#B45309]'
+              }`}
+            >
+              {hasActiveBell ? 'Cash out (9AM – 8PM EAT)' : 'Active Bell required'}
+            </span>
           </span>
         </button>
       </section>

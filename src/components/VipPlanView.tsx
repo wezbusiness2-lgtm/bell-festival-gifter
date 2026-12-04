@@ -96,15 +96,15 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
         {vipPlans.map((plan) => (
           <article
             key={plan.id}
-            className="bg-white border border-[#93C5FD] rounded-2xl p-4 shadow-xs flex flex-col justify-between gap-3"
+            className="bg-white border border-[#93C5FD] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between gap-2.5"
           >
             <div>
-              <div className="flex items-center gap-3">
-                <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-[#EFF6FF] border border-[#BFDBFE] shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[#EFF6FF] border border-[#BFDBFE] shrink-0">
                   {!vipImgFailed ? (
                     <img
                       src={VIP_PLAN_IMAGE_URL}
@@ -116,7 +116,7 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E]">
-                      <Bell className="w-5 h-5" aria-hidden="true" />
+                      <Bell className="w-4 h-4" aria-hidden="true" />
                     </div>
                   )}
                 </div>
@@ -130,17 +130,13 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
                       {plan.dailyYieldPercent}%/d · {plan.durationDays}d
                     </span>
                   </div>
-                  <h2 className="font-display text-lg font-bold text-[#0F172A] leading-tight truncate mt-0.5">
+                  <h2 className="font-display text-base font-bold text-[#0F172A] leading-tight truncate mt-0.5">
                     {plan.name}
                   </h2>
                 </div>
               </div>
 
-              <p className="mt-2 text-[11px] leading-snug text-[#64748B] line-clamp-2">
-                {plan.description}
-              </p>
-
-              <dl className="mt-3 pt-2.5 border-t border-[#E2E8F0] space-y-1.5 text-xs">
+              <dl className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-1 text-xs">
                 <div className="flex justify-between">
                   <dt className="text-[#64748B]">Investment</dt>
                   <dd className="font-mono font-bold text-[#0F172A] tabular-nums">
@@ -166,7 +162,7 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
               type="button"
               disabled={Boolean(purchasePrompt)}
               onClick={() => handleInvestVip(plan)}
-              className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
+              className="w-full min-h-[38px] py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
             >
               Invest {formatCurrency(plan.price)}
             </button>
