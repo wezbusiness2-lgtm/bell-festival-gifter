@@ -126,3 +126,49 @@ export function getWithdrawalWindowStatus(now = new Date()): {
     currentTimeLabel,
   };
 }
+
+export const PLATFORM_LAUNCH_ISO = '2026-12-07T12:00:00+03:00';
+export const PLATFORM_LAUNCH_MS = new Date(PLATFORM_LAUNCH_ISO).getTime();
+export const PLATFORM_LAUNCH_LABEL = '7th December 2026 · 12:00 Noon EAT';
+
+export interface LaunchLockStatus {
+  isLocked: boolean;
+  launchIso: string;
+  launchLabel: string;
+  shortLabel: string;
+  lockMessage: string;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  countdownLabel: string;
+}
+
+export function getLaunchLockStatus(now = new Date()): LaunchLockStatus {
+  const diffMs = Math.max(0, PLATFORM_LAUNCH_MS - now.getTime());
+  const isLocked = diffMs > 0;
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  const countdownLabel = days > 0 ? `${days}d ${hh}h ${mm}m ${ss}s` : `${hh}h ${mm}m ${ss}s`;
+
+  return {
+    isLocked,
+    launchIso: PLATFORM_LAUNCH_ISO,
+    launchLabel: PLATFORM_LAUNCH_LABEL,
+    shortLabel: 'Dec 7 · 12:00 Noon EAT',
+    lockMessage:
+      'Official launch is 7th December 2026 at 12:00 Noon EAT. VIP plans, deposits, and withdrawals unlock at 12:00 Noon.',
+    days,
+    hours,
+    minutes,
+    seconds,
+    countdownLabel,
+  };
+}

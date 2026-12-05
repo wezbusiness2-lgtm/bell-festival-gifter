@@ -32,11 +32,6 @@ export function AdminDashboardView() {
     vipPlans,
     isAdmin,
     adminHasPassword,
-    firebaseUser,
-    isFirebaseSignedIn,
-    isFirebaseAdminVerified,
-    signInWithGoogle,
-    signOutFirebase,
     setupAdminAccess,
     unlockAdminAccess,
     resetAdminAccess,
@@ -64,7 +59,6 @@ export function AdminDashboardView() {
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [adminResetMode, setAdminResetMode] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [adminGoogleLoading, setAdminGoogleLoading] = useState(false);
 
   // Grant Free Product & Bonus state
   const [grantInvestorId, setGrantInvestorId] = useState<string>(investorAccounts[0]?.id ?? '');
@@ -536,20 +530,6 @@ export function AdminDashboardView() {
     setAdminResetMode(false);
   };
 
-  const handleAdminGoogleSignIn = async () => {
-    setAuthError(null);
-    setAdminGoogleLoading(true);
-    const res = await signInWithGoogle();
-    setAdminGoogleLoading(false);
-    if (!res.ok) {
-      setAuthError(res.error ?? 'Could not sign in with Google.');
-      return;
-    }
-    if (res.data?.email && !adminEmailInput) {
-      setAdminEmailInput(res.data.email);
-    }
-  };
-
   if (!isAdmin) {
     return (
       <div className="max-w-md mx-auto px-4 sm:px-6 py-8 sm:py-12 pb-28 lg:pb-14">
@@ -560,9 +540,7 @@ export function AdminDashboardView() {
             </span>
             <div>
               <h1 className="font-display text-2xl font-semibold text-[#0F172A]">
-                {!isFirebaseAdminVerified
-                  ? 'Admin Google Auth'
-                  : !adminHasPassword
+                {!adminHasPassword
                   ? 'Claim Admin Access'
                   : adminResetMode
                   ? 'Reset Admin Password'
@@ -574,51 +552,7 @@ export function AdminDashboardView() {
             </div>
           </div>
 
-          {!isFirebaseAdminVerified ? (
-            <div className="space-y-4">
-              <p className="text-xs text-[#475569] leading-relaxed">
-                Sign in with the verified Admin Google account (
-                <span className="font-mono font-semibold text-[#0F172A]">
-                  akerarogerswezroji@gmail.com
-                </span>
-                ) to authorize protected Admin database writes.
-              </p>
-
-              {isFirebaseSignedIn && firebaseUser && (
-                <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 space-y-2">
-                  <p className="text-xs text-[#B91C1C]">
-                    Currently signed in as <span className="font-semibold">{firebaseUser.email}</span>.
-                    Switch to <span className="font-mono font-semibold">akerarogerswezroji@gmail.com</span>.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void signOutFirebase()}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-[#FECACA] text-xs font-semibold text-[#B91C1C] cursor-pointer"
-                  >
-                    Sign Out Current Google Account
-                  </button>
-                </div>
-              )}
-
-              {authError && (
-                <p
-                  role="alert"
-                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-3"
-                >
-                  {authError}
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={() => void handleAdminGoogleSignIn()}
-                disabled={adminGoogleLoading}
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
-              >
-                {adminGoogleLoading ? 'Connecting Google…' : 'Sign in with Google'}
-              </button>
-            </div>
-          ) : !adminHasPassword ? (
+          {!adminHasPassword ? (
             <form onSubmit={handleAdminSetupSubmit} className="space-y-4">
               <p className="text-xs text-[#475569] leading-relaxed">
                 Verify your owner email address and create your Admin password (8+ characters) to

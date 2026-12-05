@@ -30,6 +30,11 @@ interface FirebaseAppletConfig {
 
 const ADMIN_ID = 'inv-akera';
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{3,128}$/;
+const PLATFORM_LAUNCH_MS = new Date('2026-12-07T12:00:00+03:00').getTime();
+
+function isBeforePlatformLaunch(): boolean {
+  return Date.now() < PLATFORM_LAUNCH_MS;
+}
 
 let cachedDb: ReturnType<typeof getFirestore> | null = null;
 
@@ -319,6 +324,16 @@ export async function handleAdminSession(payload: unknown): Promise<ServiceRespo
 }
 
 export async function handleInitiateCollection(payload: unknown): Promise<ServiceResponse> {
+  if (isBeforePlatformLaunch()) {
+    return {
+      status: 403,
+      body: {
+        ok: false,
+        error:
+          'Official launch is 7th December 2026 at 12:00 Noon EAT. Deposits unlock at 12:00 Noon.',
+      },
+    };
+  }
   const client = createPesaJetClient();
   if (!client) {
     return {
@@ -684,6 +699,16 @@ function getServerUgandaDateKey(date = new Date()): string {
 }
 
 export async function handleAutoWithdraw(payload: unknown): Promise<ServiceResponse> {
+  if (isBeforePlatformLaunch()) {
+    return {
+      status: 403,
+      body: {
+        ok: false,
+        error:
+          'Official launch is 7th December 2026 at 12:00 Noon EAT. Withdrawals unlock at 12:00 Noon.',
+      },
+    };
+  }
   const client = createPesaJetClient();
   if (!client) {
     return {
@@ -768,7 +793,7 @@ export async function handleAutoWithdraw(payload: unknown): Promise<ServiceRespo
     }
 
     const holdingsSnap = await getDocs(
-      query(collection(db, 'holdings'), where('ownerId', '==', investorId))
+      query(collection(db, 'holdings'), where('ownerId', '==', investorId), limit(500))
     );
     const hasActiveVip = holdingsSnap.docs.some(
       (d) => (d.data() as { originType?: string }).originType === 'vip_plan'
@@ -785,7 +810,7 @@ export async function handleAutoWithdraw(payload: unknown): Promise<ServiceRespo
 
     const todayKey = getServerUgandaDateKey();
     const txSnap = await getDocs(
-      query(collection(db, 'transactions'), where('ownerId', '==', investorId))
+      query(collection(db, 'transactions'), where('ownerId', '==', investorId), limit(500))
     );
     const todayWithdrawCount = txSnap.docs.filter((d) => {
       const tx = d.data() as { type?: string; status?: string; createdAt?: string };

@@ -13,6 +13,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Lock,
   ShieldCheck,
   TrendingUp,
   Wallet,
@@ -25,6 +26,7 @@ import {
   WITHDRAW_TAX_RATE,
   formatCurrency,
   formatShortDate,
+  getLaunchLockStatus,
   getUgandaTimeInfo,
   getWithdrawalWindowStatus,
 } from '../utils/finance';
@@ -133,17 +135,21 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const [clockNow, setClockNow] = useState(() => new Date());
 
   useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(new Date()), 30000);
+    const timer = window.setInterval(() => setClockNow(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
   const ugandaTime = getUgandaTimeInfo(clockNow);
   const withdrawalWindow = getWithdrawalWindowStatus(clockNow);
+  const launchLock = getLaunchLockStatus(clockNow);
   const safeWithdrawAmount = Number.isFinite(amountInput) && amountInput > 0 ? amountInput : 0;
   const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
   const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
 
   const openModal = (type: 'deposit' | 'withdraw') => {
+    if (launchLock.isLocked) {
+      return;
+    }
     setModalMode(type);
     setSubmittedWithdrawTxId(null);
     setSubmittedWithdrawFallback(null);
@@ -326,6 +332,53 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
           </div>
         </div>
       </section>
+
+      {launchLock.isLocked && (
+        <section
+          role="status"
+          className="bg-white border-2 border-[#2563EB] rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3.5">
+            <span className="w-11 h-11 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Lock className="w-5 h-5" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[#2563EB]">
+                Grand Launch · {launchLock.launchLabel}
+              </p>
+              <h2 className="text-base sm:text-lg font-extrabold text-[#1E3A8A] mt-0.5">
+                VIP Plans, Deposits &amp; Withdrawals Locked Until 12:00 Noon
+              </h2>
+              <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                Pre-registration, account binding, daily check-in, and team referrals are open now.
+                VIP plans, deposits, and withdrawals unlock automatically on 7th December at 12:00
+                Noon EAT.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2 shrink-0">
+            {[
+              { label: 'Days', val: launchLock.days },
+              { label: 'Hours', val: launchLock.hours },
+              { label: 'Mins', val: launchLock.minutes },
+              { label: 'Secs', val: launchLock.seconds },
+            ].map((unit) => (
+              <div
+                key={unit.label}
+                className="bg-[#EFF6FF] border border-[#93C5FD] rounded-xl px-3 py-2 text-center min-w-[60px]"
+              >
+                <p className="font-mono text-lg sm:text-xl font-extrabold text-[#1E3A8A] tabular-nums leading-none">
+                  {String(unit.val).padStart(2, '0')}
+                </p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#2563EB] mt-1">
+                  {unit.label}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {!isAuthenticated && (
         <section className="bg-[#EFF6FF] border border-[#93C5FD] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -618,46 +671,92 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
       <section className="grid grid-cols-2 gap-3.5 sm:gap-6">
         <button
           type="button"
+          disabled={launchLock.isLocked}
           onClick={() => openModal('deposit')}
-          className="bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border-2 border-[#1E3A8A] text-white rounded-2xl px-4 sm:px-6 py-7 sm:py-8 shadow-lg flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 hover:from-[#1E40AF] hover:to-[#1D4ED8] active:scale-[0.99] transition-all cursor-pointer min-h-[116px] sm:min-h-[124px]"
+          className={`border-2 rounded-2xl px-4 sm:px-6 py-7 sm:py-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 transition-all min-h-[116px] sm:min-h-[124px] ${
+            launchLock.isLocked
+              ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#64748B] cursor-not-allowed shadow-xs'
+              : 'bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border-[#1E3A8A] text-white shadow-lg hover:from-[#1E40AF] hover:to-[#1D4ED8] active:scale-[0.99] cursor-pointer'
+          }`}
         >
-          <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 border border-white/35 text-white flex items-center justify-center shrink-0">
-            <ArrowDownToLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
+          <span
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 ${
+              launchLock.isLocked
+                ? 'bg-[#E2E8F0] border border-[#CBD5E1] text-[#475569]'
+                : 'bg-white/20 border border-white/35 text-white'
+            }`}
+          >
+            {launchLock.isLocked ? (
+              <Lock className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
+            ) : (
+              <ArrowDownToLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
+            )}
           </span>
           <span className="text-center sm:text-left">
-            <span className="block text-xl sm:text-3xl font-black tracking-wider uppercase text-white leading-none">
+            <span
+              className={`block text-xl sm:text-3xl font-black tracking-wider uppercase leading-none ${
+                launchLock.isLocked ? 'text-[#475569]' : 'text-white'
+              }`}
+            >
               DEPOSIT
             </span>
-            <span className="block text-[11px] sm:text-xs font-semibold text-[#DBEAFE] mt-1">
-              Add funds via Mobile Money
+            <span
+              className={`block text-[11px] sm:text-xs font-semibold mt-1 ${
+                launchLock.isLocked ? 'text-[#64748B]' : 'text-[#DBEAFE]'
+              }`}
+            >
+              {launchLock.isLocked ? 'Locked · Opens Dec 7, 12:00 Noon' : 'Add funds via Mobile Money'}
             </span>
           </span>
         </button>
 
         <button
           type="button"
+          disabled={launchLock.isLocked}
           onClick={() => openModal('withdraw')}
-          className="bg-white border-2 border-[#2563EB] rounded-2xl px-4 sm:px-6 py-7 sm:py-8 shadow-lg flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 hover:bg-[#EFF6FF] active:scale-[0.99] transition-all cursor-pointer min-h-[116px] sm:min-h-[124px]"
+          className={`border-2 rounded-2xl px-4 sm:px-6 py-7 sm:py-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 transition-all min-h-[116px] sm:min-h-[124px] ${
+            launchLock.isLocked
+              ? 'bg-[#F1F5F9] border-[#CBD5E1] text-[#64748B] cursor-not-allowed shadow-xs'
+              : 'bg-white border-[#2563EB] shadow-lg hover:bg-[#EFF6FF] active:scale-[0.99] cursor-pointer'
+          }`}
         >
           <span
             className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 ${
-              hasActiveBell
+              launchLock.isLocked
+                ? 'bg-[#E2E8F0] text-[#475569]'
+                : hasActiveBell
                 ? 'bg-[#2563EB] text-white'
                 : 'bg-[#DBEAFE] text-[#1D4ED8]'
             }`}
           >
-            <ArrowUpFromLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
+            {launchLock.isLocked ? (
+              <Lock className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.5]" />
+            ) : (
+              <ArrowUpFromLine className="w-7 h-7 sm:w-8 sm:h-8 stroke-[2.75]" />
+            )}
           </span>
           <span className="text-center sm:text-left">
-            <span className="block text-xl sm:text-3xl font-black tracking-wider uppercase text-[#1E3A8A] leading-none">
+            <span
+              className={`block text-xl sm:text-3xl font-black tracking-wider uppercase leading-none ${
+                launchLock.isLocked ? 'text-[#475569]' : 'text-[#1E3A8A]'
+              }`}
+            >
               WITHDRAW
             </span>
             <span
               className={`block text-[11px] sm:text-xs font-bold mt-1 ${
-                hasActiveBell ? 'text-[#2563EB]' : 'text-[#B45309]'
+                launchLock.isLocked
+                  ? 'text-[#64748B]'
+                  : hasActiveBell
+                  ? 'text-[#2563EB]'
+                  : 'text-[#B45309]'
               }`}
             >
-              {hasActiveBell ? 'Cash out (9AM – 8PM EAT)' : 'Active Bell required'}
+              {launchLock.isLocked
+                ? 'Locked · Opens Dec 7, 12:00 Noon'
+                : hasActiveBell
+                ? 'Cash out (9AM – 8PM EAT)'
+                : 'Active Bell required'}
             </span>
           </span>
         </button>

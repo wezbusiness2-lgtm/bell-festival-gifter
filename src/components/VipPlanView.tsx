@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, CheckCircle2, Loader2, X } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, Clock, Loader2, Lock, X } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import { VIP_PLAN_IMAGE_URL } from '../data/funds';
 import { AppView, VipPlan } from '../types/investment';
-import { formatCurrency } from '../utils/finance';
+import { formatCurrency, getLaunchLockStatus } from '../utils/finance';
 
 interface VipPlanViewProps {
   onNavigate: (view: AppView) => void;
@@ -25,18 +25,23 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
   } = usePlatform();
   const [vipImgFailed, setVipImgFailed] = useState(false);
   const [purchasePrompt, setPurchasePrompt] = useState<PurchasePromptState | null>(null);
+  const [clockNow, setClockNow] = useState(() => new Date());
   const purchaseTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 1000);
     return () => {
+      window.clearInterval(timer);
       if (purchaseTimerRef.current !== null) {
         window.clearTimeout(purchaseTimerRef.current);
       }
     };
   }, []);
 
+  const launchLock = getLaunchLockStatus(clockNow);
+
   const handleInvestVip = (plan: VipPlan) => {
-    if (purchasePrompt) return;
+    if (purchasePrompt || launchLock.isLocked) return;
 
     setPurchasePrompt({
       plan,
@@ -95,6 +100,41 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
           </div>
         </div>
       </div>
+
+      {launchLock.isLocked && (
+        <section
+          role="status"
+          className="bg-gradient-to-r from-[#1E3A8A] via-[#1D4ED8] to-[#2563EB] border border-[#1E40AF] text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <span className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-5 h-5 text-white" aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-[#BFDBFE]">
+                Official Launch · {launchLock.launchLabel}
+              </p>
+              <h2 className="text-base sm:text-lg font-bold text-white mt-0.5">
+                VIP Plans Locked Until 12:00 Noon on 7th December
+              </h2>
+              <p className="text-xs text-[#DBEAFE] mt-0.5 leading-relaxed">
+                Preview all 12 seasonal VIP tiers below. Plan activation opens automatically at
+                12:00 Noon Uganda Time (EAT).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 bg-white/10 border border-white/20 rounded-xl px-4 py-2.5">
+            <Clock className="w-4 h-4 text-[#BFDBFE] shrink-0" aria-hidden="true" />
+            <div className="text-right">
+              <p className="text-[10px] uppercase tracking-wider text-[#BFDBFE]">Unlocks In</p>
+              <p className="font-mono text-base sm:text-lg font-extrabold text-white tabular-nums">
+                {launchLock.countdownLabel}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
         {vipPlans.map((plan) => (
@@ -160,11 +200,22 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
 
             <button
               type="button"
-              disabled={Boolean(purchasePrompt)}
+              disabled={launchLock.isLocked || Boolean(purchasePrompt)}
               onClick={() => handleInvestVip(plan)}
-              className="w-full min-h-[38px] py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
+              className={`w-full min-h-[38px] py-2 px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                launchLock.isLocked
+                  ? 'bg-[#E2E8F0] text-[#475569] cursor-not-allowed border border-[#CBD5E1]'
+                  : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer'
+              }`}
             >
-              Invest {formatCurrency(plan.price)}
+              {launchLock.isLocked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Locked · Dec 7, 12:00 Noon
+                </>
+              ) : (
+                `Invest ${formatCurrency(plan.price)}`
+              )}
             </button>
           </article>
         ))}
