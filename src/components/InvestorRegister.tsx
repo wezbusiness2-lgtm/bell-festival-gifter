@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, LogOut, ShieldCheck } from 'lucide-react';
 import { DEFAULT_PLATFORM_REFERRAL_CODE, usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 import { formatCurrency } from '../utils/finance';
@@ -40,6 +40,11 @@ export function InvestorRegister({
   onNavigate,
 }: InvestorRegisterProps) {
   const {
+    authReady,
+    firebaseUser,
+    isFirebaseSignedIn,
+    signInWithGoogle,
+    signOutFirebase,
     registerInvestor,
     signInInvestor,
     findInvestorByPhone,
@@ -48,6 +53,8 @@ export function InvestorRegister({
   } = usePlatform();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
 
   useEffect(() => {
     setMode(initialMode);
@@ -161,6 +168,19 @@ export function InvestorRegister({
     setVerifyPassword('');
   };
 
+  const handleGoogleConnect = async () => {
+    setGoogleError(null);
+    setError(null);
+    setGoogleLoading(true);
+    const res = await signInWithGoogle();
+    setGoogleLoading(false);
+    if (!res.ok) {
+      setGoogleError(res.error ?? 'Could not sign in with Google.');
+    } else if (res.data?.email && !email) {
+      setEmail(res.data.email);
+    }
+  };
+
   return (
     <div className="max-w-xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-24 lg:pb-20">
       <div className="bg-white border border-[#93C5FD] rounded-2xl p-6 sm:p-8 shadow-sm">
@@ -176,6 +196,67 @@ export function InvestorRegister({
             Bell Festival Gifter — Seasonal VIP yield plans, digital gift vaults, and daily rewards.
           </p>
         </div>
+
+        {/* Firebase Auth Session Verification */}
+        <div className="mb-6 rounded-xl border border-[#93C5FD] bg-[#EFF6FF] p-4 space-y-3">
+          {!authReady ? (
+            <p className="text-xs font-medium text-[#1E3A8A]">Checking Firebase session…</p>
+          ) : isFirebaseSignedIn && firebaseUser ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-[#2563EB] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#1E3A8A]">
+                    Verified Firebase Auth Session
+                  </p>
+                  <p className="text-xs text-[#475569] truncate">
+                    {firebaseUser.email ?? firebaseUser.uid}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOutFirebase()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#93C5FD] bg-white text-xs font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                Switch Google
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-[#2563EB] shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-semibold text-[#1E3A8A]">
+                    Step 1: Verify with Google (Firebase Auth)
+                  </p>
+                  <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+                    Sign in with Google first to authorize secure account writes for registration,
+                    deposits, VIP plans, and withdrawals.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleGoogleConnect()}
+                disabled={googleLoading}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#2563EB] text-white text-sm font-semibold hover:bg-[#1D4ED8] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {googleLoading ? 'Connecting Google Account…' : 'Continue with Google'}
+              </button>
+              {googleError && (
+                <p
+                  role="alert"
+                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-2.5"
+                >
+                  {googleError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#BFDBFE] pb-5 mb-6">
           <div className="inline-flex items-center gap-1 p-1 bg-[#EFF6FF] border border-[#BFDBFE] rounded-lg">
                 <button

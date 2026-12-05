@@ -1,18 +1,32 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
   collection,
   deleteField,
   doc,
   limit,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { CURATED_FUNDS } from '../data/funds';
 import { VIP_PLANS } from '../data/vipPlans';
-import { db, handleFirestoreError, OperationType, sanitizeFirestoreDoc } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  sanitizeFirestoreDoc,
+} from '../firebase';
 import {
   InvestmentFund,
   InvestorProfile,
@@ -122,6 +136,12 @@ interface PlatformContextValue {
   activeInvestor: InvestorProfile;
   isAuthenticated: boolean;
   isCloudReady: boolean;
+  authReady: boolean;
+  firebaseUser: User | null;
+  isFirebaseSignedIn: boolean;
+  isFirebaseAdminVerified: boolean;
+  signInWithGoogle: () => Promise<ActionResult<{ uid: string; email: string | null }>>;
+  signOutFirebase: () => Promise<void>;
   activeHoldings: PortfolioHolding[];
   tier1Members: InvestorProfile[];
   tier2Members: InvestorProfile[];
@@ -228,6 +248,7 @@ const DAILY_CHECK_IN_REWARD = 300;
 const REFERRAL_TIER_RATES = [0.2, 0.02, 0.01] as const;
 
 const INVESTOR_OPT_STRING_KEYS = [
+  'authUid',
   'email',
   'boundPhoneNumber',
   'boundName',
@@ -375,12 +396,7 @@ function settleUgandaDailyIncome(
     const addToday = todayCredits.get(inv.id) ?? 0;
     const baseToday = inv.lastEarningsUgandaDate === todayUgandaKey ? inv.todayEarnings : 0;
 
-    if (
-      addCash === 0 &&
-      addToday === 0 &&
-      inv.todayEarnings === baseToday &&
-      inv.lastEarningsUgandaDate === todayUgandaKey
-    ) {
+    if (addCash === 0 && addToday === 0 && inv.todayEarnings === baseToday) {
       return inv;
     }
 
@@ -672,6 +688,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [investorsLoaded, setInvestorsLoaded] = useState(false);
   const [holdingsLoaded, setHoldingsLoaded] = useState(false);
   const [transactionsLoaded, setTransactionsLoaded] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [authReady, setAuthReady] = useState(false);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
   const [adminApiToken, setAdminApiToken] = useState<string | null>(null);
@@ -686,6 +704,82 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   if (asyncError) {
     throw asyncError;
   }
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const isFirebaseSignedIn = Boolean(firebaseUser && firebaseUser.emailVerified);
+  const isFirebaseAdminVerified = Boolean(
+    firebaseUser &&
+      firebaseUser.emailVerified &&
+      firebaseUser.email?.toLowerCase() === ADMIN_EMAIL
+  );
+
+  const signInWithGoogle = async (): Promise<
+    ActionResult<{ uid: string; email: string | null }>
+  > => {
+    try {
+      const credential = await signInWithPopup(auth, googleProvider);
+      const user = credential.user;
+      if (!user.emailVerified) {
+        return {
+          ok: false,
+          error: 'Please use a verified Google account to sign in.',
+        };
+      }
+      setFirebaseUser(user);
+      setAuthReady(true);
+      return { ok: true, data: { uid: user.uid, email: user.email } };
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return { ok: false, error: 'Google sign-in was cancelled. Please try again.' };
+      }
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        return {
+          ok: false,
+          error: `Domain "${host}" is not yet in Firebase Authentication Authorized Domains. Add it in Firebase Console → Authentication → Settings → Authorized domains.`,
+        };
+      }
+      if (code === 'auth/popup-blocked') {
+        return {
+          ok: false,
+          error: 'Popup was blocked by your browser. Please allow popups and try again.',
+        };
+      }
+      return {
+        ok: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Could not complete Google sign-in. Please try again.',
+      };
+    }
+  };
+
+  const signOutFirebase = async (): Promise<void> => {
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore sign-out errors
+    }
+    setAdminApiToken(null);
+    setJustLoggedIn(false);
+    setState((prev) => ({
+      ...prev,
+      activeInvestorId: '',
+      adminAuthenticated: false,
+    }));
+  };
 
   useEffect(() => {
     let active = true;
@@ -726,16 +820,29 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     });
   }, [state.activeInvestorId, state.adminAuthenticated]);
 
-  // Real-time Firestore listeners for investors, holdings, and transactions
+  // Real-time Firestore listeners (strictly gated on verified Firebase Auth)
   useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified) {
+      setInvestorsLoaded(false);
+      setHoldingsLoaded(false);
+      setTransactionsLoaded(false);
+      return;
+    }
+
+    const activeUid = firebaseUser.uid;
+    const isAdminEmailUser = firebaseUser.email?.toLowerCase() === ADMIN_EMAIL;
+
     const unsubInvestors = onSnapshot(
       query(collection(db, 'investors'), limit(2000)),
       (snapshot) => {
         const docs = snapshot.docs.map((d) => d.data() as InvestorProfile);
         const hasAdmin = docs.some((inv) => inv.id === ADMIN_ID || inv.role === 'admin');
-        if (!hasAdmin && !seededAdminRef.current) {
+        if (!hasAdmin && !seededAdminRef.current && isAdminEmailUser) {
           seededAdminRef.current = true;
-          const baseAdmin = createAdminProfile();
+          const baseAdmin: InvestorProfile = {
+            ...createAdminProfile(),
+            authUid: activeUid,
+          };
           setDoc(
             doc(db, 'investors', ADMIN_ID),
             sanitizeFirestoreDoc(baseAdmin, INVESTOR_OPT_STRING_KEYS)
@@ -751,7 +858,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
                 inv.id === prev.activeInvestorId &&
                 inv.role !== 'admin' &&
                 inv.id !== ADMIN_ID &&
-                !inv.isBanned
+                !inv.isBanned &&
+                (!inv.authUid || inv.authUid === activeUid)
             )
               ? prev.activeInvestorId
               : '';
@@ -798,48 +906,200 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       unsubHoldings();
       unsubTransactions();
     };
-  }, []);
+  }, [authReady, firebaseUser?.uid, firebaseUser?.email, firebaseUser?.emailVerified]);
 
   // Automatic 00:00 Uganda Time (EAT) daily income settlement synced to Firestore
   useEffect(() => {
-    if (!isCloudReady) return;
+    if (!isCloudReady || !authReady || !firebaseUser || !firebaseUser.emailVerified) return;
+
+    const currentAuthUid = firebaseUser.uid;
+    const isAdminEmailUser = firebaseUser.email?.toLowerCase() === ADMIN_EMAIL;
 
     const runSettlement = async () => {
       if (settlingRef.current) return;
-      const result = settleUgandaDailyIncome(stateRef.current);
+      const currentSnapshot = stateRef.current;
+      const preview = settleUgandaDailyIncome(currentSnapshot);
       if (
-        result.changedInvestors.length === 0 &&
-        result.changedHoldings.length === 0 &&
-        result.createdTransactions.length === 0
+        preview.changedInvestors.length === 0 &&
+        preview.changedHoldings.length === 0 &&
+        preview.createdTransactions.length === 0
       ) {
         return;
       }
 
+      // Scope settlement to authorized owner (or all holdings when signed in as verified Admin)
+      const activeOwner = currentSnapshot.investors.find(
+        (inv) => inv.id === currentSnapshot.activeInvestorId
+      );
+      const allowedOwnerId =
+        !isAdminEmailUser && activeOwner && activeOwner.authUid === currentAuthUid
+          ? activeOwner.id
+          : null;
+
+      if (!isAdminEmailUser && !allowedOwnerId) {
+        return;
+      }
+
+      const targetHoldings = preview.changedHoldings
+        .filter((h) => isAdminEmailUser || h.ownerId === allowedOwnerId)
+        .slice(0, 20);
+      const targetHoldingIds = new Set(targetHoldings.map((h) => h.id));
+      const targetTxs = preview.createdTransactions
+        .filter((tx) => {
+          const matched = /^tx-daily-(.+)-d\d+$/.exec(tx.id);
+          return matched ? targetHoldingIds.has(matched[1]) : false;
+        })
+        .slice(0, 120);
+      const affectedOwnerIds = new Set([
+        ...targetHoldings.map((h) => h.ownerId),
+        ...preview.changedInvestors
+          .filter((inv) => isAdminEmailUser || inv.id === allowedOwnerId)
+          .map((inv) => inv.id),
+      ]);
+      const targetInvestorIds = Array.from(affectedOwnerIds).slice(0, 40);
+
+      if (targetHoldings.length === 0 && targetInvestorIds.length === 0) {
+        return;
+      }
+
       settlingRef.current = true;
-      setState(result.nextState);
       try {
-        const batch = writeBatch(db);
-        for (const inv of result.changedInvestors) {
-          batch.update(doc(db, 'investors', inv.id), {
-            cashBalance: inv.cashBalance,
-            todayEarnings: inv.todayEarnings,
-            lastEarningsUgandaDate: inv.lastEarningsUgandaDate ?? getUgandaDateKey(),
-          });
-        }
-        for (const h of result.changedHoldings) {
-          batch.update(doc(db, 'holdings', h.id), {
-            daysCredited: h.daysCredited ?? 0,
-            lastCreditedUgandaDate: h.lastCreditedUgandaDate ?? getUgandaDateKey(),
-            currentValue: h.currentValue,
-          });
-        }
-        for (const tx of result.createdTransactions) {
-          batch.set(
-            doc(db, 'transactions', tx.id),
-            sanitizeFirestoreDoc(tx, TX_OPT_STRING_KEYS)
-          );
-        }
-        await batch.commit();
+        await runTransaction(db, async (trx) => {
+          const nowDate = new Date();
+          const todayUgandaKey = getUgandaDateKey(nowDate);
+
+          const holdingRefs = targetHoldings.map((h) => doc(db, 'holdings', h.id));
+          const txRefs = targetTxs.map((tx) => doc(db, 'transactions', tx.id));
+          const investorRefs = targetInvestorIds.map((id) => doc(db, 'investors', id));
+
+          const [holdingSnaps, txSnaps, investorSnaps] = await Promise.all([
+            Promise.all(holdingRefs.map((ref) => trx.get(ref))),
+            Promise.all(txRefs.map((ref) => trx.get(ref))),
+            Promise.all(investorRefs.map((ref) => trx.get(ref))),
+          ]);
+
+          const existingRemoteTxIds = new Set<string>();
+          for (const snap of txSnaps) {
+            if (snap.exists()) existingRemoteTxIds.add(snap.id);
+          }
+
+          const remoteInvestors = new Map<string, InvestorProfile>();
+          for (const snap of investorSnaps) {
+            if (snap.exists()) {
+              remoteInvestors.set(snap.id, snap.data() as InvestorProfile);
+            }
+          }
+
+          const cashCredits = new Map<string, number>();
+          const todayCredits = new Map<string, number>();
+          const holdingUpdates: Array<{
+            ref: ReturnType<typeof doc>;
+            data: { daysCredited: number; lastCreditedUgandaDate: string; currentValue: number };
+          }> = [];
+          const txCreates: LedgerTransaction[] = [];
+
+          for (let idx = 0; idx < holdingSnaps.length; idx++) {
+            const snap = holdingSnaps[idx];
+            if (!snap.exists()) continue;
+            const h = snap.data() as PortfolioHolding;
+            if (h.originType !== 'vip_plan') continue;
+            const owner = remoteInvestors.get(h.ownerId);
+            if (!owner || owner.isBanned) continue;
+
+            const durationDays = h.durationDays ?? 90;
+            const daysCredited = h.daysCredited ?? 0;
+            const remainingDays = Math.max(0, durationDays - daysCredited);
+            if (remainingDays === 0) continue;
+
+            const lastKey = h.lastCreditedUgandaDate ?? getUgandaDateKey(new Date(h.acquiredAt));
+            const elapsedDays = diffUgandaDateKeys(lastKey, todayUgandaKey);
+            const daysToCredit = Math.min(remainingDays, elapsedDays);
+            if (daysToCredit <= 0) continue;
+
+            const dailyPay = h.dailyEarnings ?? Math.round(h.principalAmount * 0.25);
+            let totalAddedForHolding = 0;
+            let newlyCreditedDays = 0;
+
+            for (let step = 1; step <= daysToCredit; step++) {
+              const dayNumber = daysCredited + step;
+              const payoutDateKey = addDaysToUgandaDateKey(lastKey, step);
+              const txId = `tx-daily-${h.id}-d${dayNumber}`;
+              if (existingRemoteTxIds.has(txId)) continue;
+              if (txCreates.length >= 120) break;
+
+              existingRemoteTxIds.add(txId);
+              newlyCreditedDays += 1;
+              totalAddedForHolding += dailyPay;
+              cashCredits.set(h.ownerId, (cashCredits.get(h.ownerId) ?? 0) + dailyPay);
+              if (payoutDateKey === todayUgandaKey) {
+                todayCredits.set(h.ownerId, (todayCredits.get(h.ownerId) ?? 0) + dailyPay);
+              }
+
+              txCreates.push({
+                id: txId,
+                ownerId: h.ownerId,
+                type: 'daily_income',
+                title: `Daily Income (00:00 EAT) · ${h.fundName} · Day ${dayNumber}/${durationDays}`.slice(
+                  0,
+                  200
+                ),
+                fundName: h.fundName,
+                amount: dailyPay,
+                signedDelta: dailyPay,
+                referenceCode: `${payoutDateKey} 00:00 EAT`,
+                createdAt: `${payoutDateKey}T00:00:00+03:00`,
+              });
+            }
+
+            if (totalAddedForHolding > 0 && newlyCreditedDays > 0) {
+              holdingUpdates.push({
+                ref: doc(db, 'holdings', h.id),
+                data: {
+                  daysCredited: daysCredited + newlyCreditedDays,
+                  lastCreditedUgandaDate: addDaysToUgandaDateKey(lastKey, newlyCreditedDays),
+                  currentValue: Math.round((h.currentValue + totalAddedForHolding) * 100) / 100,
+                },
+              });
+            }
+          }
+
+          const investorUpdates: Array<{
+            ref: ReturnType<typeof doc>;
+            data: { cashBalance: number; todayEarnings: number; lastEarningsUgandaDate: string };
+          }> = [];
+
+          for (const inv of remoteInvestors.values()) {
+            const addCash = cashCredits.get(inv.id) ?? 0;
+            const addToday = todayCredits.get(inv.id) ?? 0;
+            const baseToday = inv.lastEarningsUgandaDate === todayUgandaKey ? inv.todayEarnings : 0;
+
+            if (addCash === 0 && addToday === 0 && inv.todayEarnings === baseToday) {
+              continue;
+            }
+
+            investorUpdates.push({
+              ref: doc(db, 'investors', inv.id),
+              data: {
+                cashBalance: Math.round((inv.cashBalance + addCash) * 100) / 100,
+                todayEarnings: Math.round((baseToday + addToday) * 100) / 100,
+                lastEarningsUgandaDate: todayUgandaKey,
+              },
+            });
+          }
+
+          for (const hu of holdingUpdates) {
+            trx.update(hu.ref, hu.data);
+          }
+          for (const tx of txCreates) {
+            trx.set(
+              doc(db, 'transactions', tx.id),
+              sanitizeFirestoreDoc(tx, TX_OPT_STRING_KEYS)
+            );
+          }
+          for (const iu of investorUpdates) {
+            trx.update(iu.ref, iu.data);
+          }
+        });
       } catch (error) {
         captureAsyncError(error, OperationType.WRITE, 'daily_income_settlement');
       } finally {
@@ -855,7 +1115,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [isCloudReady, state.holdings.length, state.investors.length]);
+  }, [
+    isCloudReady,
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.email,
+    firebaseUser?.emailVerified,
+    state.activeInvestorId,
+    state.holdings.length,
+    state.investors.length,
+  ]);
 
   const matchedInvestor = useMemo(
     () =>
@@ -993,6 +1262,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const registerInvestor = (input: RegisterInvestorInput): ActionResult<InvestorProfile> => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      return {
+        ok: false,
+        error: 'Please click "Continue with Google" first to verify your Firebase Auth session.',
+      };
+    }
+
     const current = stateRef.current;
     const username = input.username.trim();
     const phoneNumber = input.phoneNumber.trim();
@@ -1064,6 +1340,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const newInvestor: InvestorProfile = {
       id: newId,
+      authUid: firebaseUser.uid,
       name: username,
       username,
       phoneNumber,
@@ -1121,6 +1398,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInInvestor = (phoneNumber: string, password: string): ActionResult<InvestorProfile> => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      return {
+        ok: false,
+        error: 'Please click "Continue with Google" first to verify your Firebase Auth session.',
+      };
+    }
+
     const cleanDigits = normalizePhoneDigits(phoneNumber);
     if (cleanDigits.length < 7) {
       return { ok: false, error: 'Please enter your registered phone number.' };
@@ -1153,10 +1437,29 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
           'Incorrect password. Use "Forgot password?" below to reset automatically with your registered phone number.',
       };
     }
+    if (match.authUid && match.authUid !== firebaseUser.uid) {
+      return {
+        ok: false,
+        error: `This investor account (@${match.username}) is linked to another Google account. Switch to that Google account to sign in.`,
+      };
+    }
 
-    setState((prev) => ({ ...prev, activeInvestorId: match.id }));
+    const nextMatch = match.authUid ? match : { ...match, authUid: firebaseUser.uid };
+    if (!match.authUid) {
+      updateDoc(doc(db, 'investors', match.id), { authUid: firebaseUser.uid }).catch((err) =>
+        captureAsyncError(err, OperationType.UPDATE, `investors/${match.id}`)
+      );
+    }
+
+    setState((prev) => ({
+      ...prev,
+      activeInvestorId: match.id,
+      investors: match.authUid
+        ? prev.investors
+        : prev.investors.map((inv) => (inv.id === match.id ? nextMatch : inv)),
+    }));
     setJustLoggedIn(true);
-    return { ok: true, data: match };
+    return { ok: true, data: nextMatch };
   };
 
   const resetPasswordByPhone = (
@@ -1164,6 +1467,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     newPassword: string,
     verifyPassword: string
   ): ActionResult<InvestorProfile> => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      return {
+        ok: false,
+        error: 'Please click "Continue with Google" first to verify your Firebase Auth session.',
+      };
+    }
+
     const match = findInvestorByPhone(phoneNumber);
     if (!match) {
       return {
@@ -1183,6 +1493,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         error: 'This investor account has been banned by the Administrator.',
       };
     }
+    if (match.authUid && match.authUid !== firebaseUser.uid) {
+      return {
+        ok: false,
+        error: `This investor account (@${match.username}) is linked to another Google account. Switch to that Google account to reset its password.`,
+      };
+    }
     if (newPassword.length < 8) {
       return { ok: false, error: 'New password must be at least 8 characters long.' };
     }
@@ -1192,6 +1508,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const updatedInvestor: InvestorProfile = {
       ...match,
+      authUid: match.authUid ?? firebaseUser.uid,
       password: newPassword,
     };
 
@@ -1201,7 +1518,13 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       investors: prev.investors.map((inv) => (inv.id === match.id ? updatedInvestor : inv)),
     }));
 
-    updateDoc(doc(db, 'investors', match.id), { password: newPassword }).catch((err) =>
+    const persistReset = async () => {
+      if (!match.authUid) {
+        await updateDoc(doc(db, 'investors', match.id), { authUid: firebaseUser.uid });
+      }
+      await updateDoc(doc(db, 'investors', match.id), { password: newPassword });
+    };
+    persistReset().catch((err) =>
       captureAsyncError(err, OperationType.UPDATE, `investors/${match.id}`)
     );
 
@@ -1834,7 +2157,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     () => state.investors.find((inv) => inv.role === 'admin' || inv.id === ADMIN_ID),
     [state.investors]
   );
-  const isAdmin = Boolean(state.adminAuthenticated && adminProfile);
+  const isAdmin = Boolean(state.adminAuthenticated && adminProfile && isFirebaseAdminVerified);
   const adminHasPassword = Boolean(adminProfile?.password);
 
   const acquireAdminApiToken = async (password: string): Promise<ActionResult<string>> => {
@@ -1868,6 +2191,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     password: string,
     verifyPassword: string
   ): ActionResult<InvestorProfile> => {
+    if (!isFirebaseAdminVerified || !firebaseUser) {
+      return {
+        ok: false,
+        error: `Please sign in with Google (${ADMIN_EMAIL}) first before claiming Admin access.`,
+      };
+    }
     const currentAdmin =
       stateRef.current.investors.find((inv) => inv.role === 'admin' || inv.id === ADMIN_ID) ??
       createAdminProfile();
@@ -1890,6 +2219,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const updatedAdmin: InvestorProfile = {
       ...currentAdmin,
+      authUid: firebaseUser.uid,
       password,
     };
 
@@ -1916,11 +2246,22 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   };
 
   const unlockAdminAccess = (password: string): ActionResult<InvestorProfile> => {
+    if (!isFirebaseAdminVerified || !firebaseUser) {
+      return {
+        ok: false,
+        error: `Please sign in with Google (${ADMIN_EMAIL}) first to unlock the Admin dashboard.`,
+      };
+    }
     if (!adminProfile || !adminProfile.password) {
       return { ok: false, error: 'Set up your Admin password first.' };
     }
     if (adminProfile.password !== password) {
       return { ok: false, error: 'Incorrect Admin password.' };
+    }
+    if (adminProfile.authUid !== firebaseUser.uid) {
+      updateDoc(doc(db, 'investors', ADMIN_ID), { authUid: firebaseUser.uid }).catch((err) =>
+        captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`)
+      );
     }
     setState((prev) => ({ ...prev, adminAuthenticated: true }));
     void acquireAdminApiToken(password);
@@ -1933,6 +2274,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     newPassword: string,
     verifyPassword: string
   ): ActionResult<InvestorProfile> => {
+    if (!isFirebaseAdminVerified || !firebaseUser) {
+      return {
+        ok: false,
+        error: `Please sign in with Google (${ADMIN_EMAIL}) first to reset your Admin password.`,
+      };
+    }
     if (!adminProfile) {
       return { ok: false, error: 'Admin profile is unavailable.' };
     }
@@ -1958,6 +2305,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
 
     const updatedAdmin: InvestorProfile = {
       ...adminProfile,
+      authUid: firebaseUser.uid,
       password: newPassword,
     };
 
@@ -1967,7 +2315,10 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       investors: prev.investors.map((inv) => (inv.id === updatedAdmin.id ? updatedAdmin : inv)),
     }));
 
-    updateDoc(doc(db, 'investors', ADMIN_ID), { password: newPassword })
+    updateDoc(doc(db, 'investors', ADMIN_ID), {
+      password: newPassword,
+      authUid: firebaseUser.uid,
+    })
       .then(() => acquireAdminApiToken(newPassword))
       .catch((err) => captureAsyncError(err, OperationType.UPDATE, `investors/${ADMIN_ID}`));
 
@@ -2779,6 +3130,12 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         activeInvestor,
         isAuthenticated,
         isCloudReady,
+        authReady,
+        firebaseUser,
+        isFirebaseSignedIn,
+        isFirebaseAdminVerified,
+        signInWithGoogle,
+        signOutFirebase,
         activeHoldings,
         tier1Members,
         tier2Members,

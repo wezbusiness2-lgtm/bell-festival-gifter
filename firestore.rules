@@ -15,6 +15,24 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'akerarogerswezroji@gmail.com';
+    }
+
+    function isRecordOwner(data) {
+      return isSignedIn() && ('authUid' in data) && data.authUid == request.auth.uid;
+    }
+
+    function isHoldingOwner(ownerId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/investors/$(ownerId))
+        && get(/databases/$(database)/documents/investors/$(ownerId)).data.authUid == request.auth.uid;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -41,7 +59,7 @@ service cloud.firestore {
           'location', 'cashBalance', 'todayEarnings', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'id', 'name', 'username', 'phoneNumber', 'email',
+          'id', 'authUid', 'name', 'username', 'phoneNumber', 'email',
           'boundPhoneNumber', 'boundName', 'withdrawalPassword', 'accountBoundAt',
           'referralCode', 'myReferralCode', 'password', 'location', 'role',
           'cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate',
@@ -49,6 +67,7 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && data.id == docId
+        && (!('authUid' in data) || (data.authUid is string && data.authUid.size() >= 6 && data.authUid.size() <= 128 && data.authUid.matches('^[a-zA-Z0-9_\\-:]+$')))
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.username is string && data.username.size() >= 3 && data.username.size() <= 32
         && data.username.matches('^[a-zA-Z0-9_.-]{3,32}$')
@@ -140,69 +159,86 @@ service cloud.firestore {
     }
 
     match /investors/{investorId} {
-      allow get: if isValidId(investorId);
-      allow list: if request.time > timestamp.date(2020, 1, 1);
+      allow get: if isSignedIn() && isValidId(investorId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.id is string && resource.data.id.size() >= 3);
 
-      allow create: if isValidId(investorId)
+      allow create: if isSignedIn()
+        && isValidId(investorId)
         && isValidInvestor(incoming(), investorId)
         && (
-          (investorId == 'inv-akera' && incoming().role == 'admin') ||
+          (investorId == 'inv-akera' && isAdmin() && incoming().role == 'admin') ||
           (investorId != 'inv-akera'
+            && 'authUid' in incoming()
+            && incoming().authUid == request.auth.uid
             && (!('role' in incoming()) || incoming().role == 'investor')
             && 'referralCode' in incoming()
             && incoming().referralCode is string
             && incoming().referralCode.size() >= 3)
         );
 
-      allow update: if isValidId(investorId)
+      allow update: if isSignedIn()
+        && isValidId(investorId)
         && isValidInvestor(incoming(), investorId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && (('role' in incoming() ? incoming().role : 'investor') == ('role' in existing() ? existing().role : 'investor'))
+        && (!('authUid' in existing()) || incoming().authUid == existing().authUid)
         && (
-          // Action: Admin password claim/reset, referral commission credit, or platform reset
-          (existing().id == 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'cashBalance', 'todayEarnings'])) ||
-          // Action: Investor password reset
-          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['password'])) ||
-          // Action: Bind withdrawal account
-          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['boundPhoneNumber', 'boundName', 'withdrawalPassword', 'accountBoundAt'])) ||
-          // Action: Financial balance, earnings, or check-in update
-          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate'])) ||
-          // Action: Admin moderation (ban / freeze withdraw)
-          (existing().id != 'inv-akera' && incoming().diff(existing()).affectedKeys().hasOnly(['isBanned', 'bannedAt', 'withdrawFrozen', 'withdrawFrozenAt']))
+          // Action: Admin updates inv-akera profile, password, or balance
+          (existing().id == 'inv-akera' && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'authUid'])) ||
+          // Action: Verified Admin manages, moderates, grants, adjusts, or settles any investor
+          (existing().id != 'inv-akera' && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate', 'isBanned', 'bannedAt', 'withdrawFrozen', 'withdrawFrozenAt'])) ||
+          // Action: Owner links Firebase Auth UID once on an existing profile
+          (existing().id != 'inv-akera' && !('authUid' in existing()) && incoming().authUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['authUid'])) ||
+          // Action: Owner resets password
+          (existing().id != 'inv-akera' && isRecordOwner(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['password'])) ||
+          // Action: Owner binds withdrawal account
+          (existing().id != 'inv-akera' && isRecordOwner(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['boundPhoneNumber', 'boundName', 'withdrawalPassword', 'accountBoundAt'])) ||
+          // Action: Owner financial balance, earnings, or check-in update
+          (existing().id != 'inv-akera' && isRecordOwner(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['cashBalance', 'todayEarnings', 'lastEarningsUgandaDate', 'lastCheckInDate'])) ||
+          // Action: Referral upline commission credit from an authenticated investor investment
+          (incoming().diff(existing()).affectedKeys().hasOnly(['cashBalance']) && incoming().cashBalance > existing().cashBalance)
         );
 
-      allow delete: if isValidId(investorId)
+      allow delete: if isAdmin()
+        && isValidId(investorId)
         && investorId != 'inv-akera'
         && (!('role' in existing()) || existing().role != 'admin');
     }
 
     match /holdings/{holdingId} {
-      allow get: if isValidId(holdingId);
-      allow list: if request.time > timestamp.date(2020, 1, 1);
+      allow get: if isSignedIn() && isValidId(holdingId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId is string && resource.data.ownerId.size() >= 3);
 
-      allow create: if isValidId(holdingId)
-        && isValidHolding(incoming(), holdingId);
+      allow create: if isSignedIn()
+        && isValidId(holdingId)
+        && isValidHolding(incoming(), holdingId)
+        && (isAdmin() || isHoldingOwner(incoming().ownerId));
 
-      allow update: if isValidId(holdingId)
+      allow update: if isSignedIn()
+        && isValidId(holdingId)
         && isValidHolding(incoming(), holdingId)
         && incoming().id == existing().id
         && incoming().ownerId == existing().ownerId
         && incoming().principalAmount == existing().principalAmount
         && incoming().acquiredAt == existing().acquiredAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['daysCredited', 'lastCreditedUgandaDate', 'currentValue']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['daysCredited', 'lastCreditedUgandaDate', 'currentValue'])
+        && (isAdmin() || isHoldingOwner(existing().ownerId));
 
-      allow delete: if isValidId(holdingId);
+      allow delete: if isAdmin() && isValidId(holdingId);
     }
 
     match /transactions/{transactionId} {
-      allow get: if isValidId(transactionId);
-      allow list: if request.time > timestamp.date(2020, 1, 1);
+      allow get: if isSignedIn() && isValidId(transactionId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId is string && resource.data.ownerId.size() >= 3);
 
-      allow create: if isValidId(transactionId)
-        && isValidTransaction(incoming(), transactionId);
+      allow create: if isSignedIn()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming(), transactionId)
+        && (isAdmin() || isHoldingOwner(incoming().ownerId) || incoming().type == 'referral_bonus');
 
-      allow update: if isValidId(transactionId)
+      allow update: if isAdmin()
+        && isValidId(transactionId)
         && isValidTransaction(incoming(), transactionId)
         && incoming().id == existing().id
         && incoming().ownerId == existing().ownerId
@@ -213,7 +249,7 @@ service cloud.firestore {
         && incoming().status in ['approved', 'rejected']
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt']);
 
-      allow delete: if isValidId(transactionId);
+      allow delete: if isAdmin() && isValidId(transactionId);
     }
   }
 }

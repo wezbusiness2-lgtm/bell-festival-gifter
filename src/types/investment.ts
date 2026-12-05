@@ -43,6 +43,7 @@ export interface VipPlan {
 
 export interface InvestorProfile {
   id: string;
+  authUid?: string;
   name: string;
   username: string;
   phoneNumber: string;
