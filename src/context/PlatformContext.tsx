@@ -1596,8 +1596,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (!Number.isFinite(amount) || amount < 5000) {
-      return { ok: false, error: 'Minimum withdrawal amount is UGX 5,000.' };
+    if (!Number.isFinite(amount) || amount < 3000) {
+      return { ok: false, error: 'Minimum withdrawal amount is UGX 3,000.' };
     }
     const cleanAmount = Math.round(amount * 100) / 100;
     if (cleanAmount > matchedInvestor.cashBalance) {
@@ -2857,8 +2857,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (!Number.isFinite(amount) || amount < 5000) {
-      return { ok: false, error: 'Minimum withdrawal amount is UGX 5,000.' };
+    if (!Number.isFinite(amount) || amount < 3000) {
+      return { ok: false, error: 'Minimum withdrawal amount is UGX 3,000.' };
     }
     const cleanAmount = Math.round(amount * 100) / 100;
     if (cleanAmount > matchedInvestor.cashBalance) {

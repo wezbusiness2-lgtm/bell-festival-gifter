@@ -175,7 +175,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setSubmittedDepositReceipt(null);
     setSelectedMomoNetwork('mtn');
     setCopiedMomoNetwork(null);
-    setAmountInput(type === 'deposit' ? 10000 : 5000);
+    setAmountInput(type === 'deposit' ? 10000 : 3000);
     setMethodOrDest(
       type === 'deposit'
         ? MOBILE_MONEY_ACCOUNTS[0].channelLabel
@@ -1371,7 +1371,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 <div className="flex flex-wrap gap-2 mb-2.5">
                   {(modalMode === 'deposit'
                     ? [10000, 25000, 100000, 500000]
-                    : [5000, 10000, 50000, 100000]
+                    : [3000, 10000, 50000, 100000]
                   ).map((preset) => (
                     <button
                       key={preset}
@@ -1391,7 +1391,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 <input
                   id="wallet-amount"
                   type="number"
-                  min={modalMode === 'deposit' ? 10000 : 5000}
+                  min={modalMode === 'deposit' ? 10000 : 3000}
                   step={1000}
                   required
                   value={amountInput}
@@ -1401,7 +1401,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 <p className="text-[11px] text-[#64748B] mt-1.5 font-mono tabular-nums">
                   {modalMode === 'deposit'
                     ? 'Minimum deposit: UGX 10,000'
-                    : 'Minimum withdrawal: UGX 5,000 · Tax: 15%'}
+                    : 'Minimum withdrawal: UGX 3,000 · Tax: 15%'}
                 </p>
               </div>
 

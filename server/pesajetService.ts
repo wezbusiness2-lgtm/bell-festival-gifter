@@ -737,8 +737,8 @@ export async function handleAutoWithdraw(payload: unknown): Promise<ServiceRespo
   }
 
   const numAmount = Number(amount);
-  if (!Number.isFinite(numAmount) || numAmount < 5000 || numAmount > 50000000) {
-    return { status: 400, body: { ok: false, error: 'Minimum withdrawal amount is UGX 5,000.' } };
+  if (!Number.isFinite(numAmount) || numAmount < 3000 || numAmount > 50000000) {
+    return { status: 400, body: { ok: false, error: 'Minimum withdrawal amount is UGX 3,000.' } };
   }
   const cleanAmount = Math.round(numAmount * 100) / 100;
 
