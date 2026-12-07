@@ -79,7 +79,7 @@ export function OfficialGroupModal({
               </div>
             </div>
             <a
-              href="https://chat.whatsapp.com/IPMGAnLoLwfJEl9WHCtEJL?s=cl&p=a&iam=2"
+              href="https://chat.whatsapp.com/G9mxb7fqIqJA2jeFXsUjlA?s=cl&p=a&iam=2"
               target="_blank"
               rel="noopener noreferrer"
               onContextMenu={(e) => e.preventDefault()}
