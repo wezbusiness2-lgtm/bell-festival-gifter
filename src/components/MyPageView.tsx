@@ -11,8 +11,10 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   Lock,
   ShieldCheck,
   TrendingUp,
@@ -31,33 +33,14 @@ import {
   getWithdrawalWindowStatus,
 } from '../utils/finance';
 import { OfficialGroupModal } from './OfficialGroupModal';
+import { EarningTable } from './EarningTable';
 
 interface MyPageViewProps {
   onNavigate: (view: AppView) => void;
 }
 
-const DEPOSIT_CHANNELS = [
-  {
-    id: 'mtn',
-    network: 'MTN',
-    label: 'MTN Mobile Money',
-    number: '0763369392',
-    accountName: 'AKERA ROGERS',
-    accentBg: 'bg-[#FEF9C3]',
-    accentText: 'text-[#854D0E]',
-    accentBorder: 'border-[#FDE047]',
-  },
-  {
-    id: 'airtel',
-    network: 'AIRTEL',
-    label: 'Airtel Money',
-    number: '0749494576',
-    accountName: 'LANGOLDENISHOMONDI',
-    accentBg: 'bg-[#FEE2E2]',
-    accentText: 'text-[#991B1B]',
-    accentBorder: 'border-[#FCA5A5]',
-  },
-] as const;
+const OBPAY_GATEWAY_URL = 'https://obpay.online/pay/website-evlu';
+const OBPAY_CHANNEL_LABEL = 'OBPay Gateway (website-evlu)';
 
 function getVipDayProgress(acquiredAt: string, durationDays = 90, daysCredited?: number) {
   if (typeof daysCredited === 'number') {
@@ -83,6 +66,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     isAuthenticated,
     activeHoldings,
     activeTransactions,
+    planPurchasableBalance,
     canCheckInToday,
     dailyCheckInAmount,
     hasActiveBell,
@@ -122,7 +106,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   } | null>(null);
   const [amountInput, setAmountInput] = useState<number>(10000);
   const [methodOrDest, setMethodOrDest] = useState<string>(
-    'MTN 0763369392 (AKERA ROGERS)'
+    activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
   );
   const [senderPhone, setSenderPhone] = useState<string>(activeInvestor.phoneNumber);
   const [transactionIdInput, setTransactionIdInput] = useState<string>('');
@@ -156,7 +140,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setAmountInput(type === 'deposit' ? 10000 : 5000);
     setMethodOrDest(
       type === 'deposit'
-        ? 'MTN 0763369392 (AKERA ROGERS)'
+        ? OBPAY_CHANNEL_LABEL
         : activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
     );
     setSenderPhone(activeInvestor.phoneNumber);
@@ -180,7 +164,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     }, 2000);
   };
 
-  const handleConfirmAction = async (e: React.FormEvent) => {
+  const handleConfirmAction = (e: React.FormEvent) => {
     e.preventDefault();
     setActionError(null);
     setActionSuccess(null);
@@ -188,18 +172,18 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     if (modalMode === 'deposit') {
       const res = depositCash(
         amountInput,
-        methodOrDest,
+        OBPAY_CHANNEL_LABEL,
         senderPhone,
         transactionIdInput
       );
       if (!res.ok) {
-        setActionError(res.error ?? 'Deposit failed.');
+        setActionError(res.error ?? 'Could not submit OBPay deposit.');
         return;
       }
       setActionSuccess(
-        `Deposit request for ${formatCurrency(amountInput)} sent (TxID: ${transactionIdInput.trim().toUpperCase()}). Pending Admin approval.`
+        `OBPay deposit of ${formatCurrency(amountInput)} submitted (Ref: ${transactionIdInput.trim().toUpperCase()}). Pending Admin verification.`
       );
-      setTimeout(() => setModalMode(null), 1400);
+      setTimeout(() => setModalMode(null), 1500);
     } else if (modalMode === 'withdraw') {
       const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
       if (!res.ok || !res.data) {
@@ -322,6 +306,17 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 Register / Log In
               </button>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById('earning-table-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="px-4 py-2 rounded-xl bg-white/15 border border-white/30 text-white text-xs font-semibold hover:bg-white/25 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Earning Table
+            </button>
             <button
               type="button"
               onClick={() => onNavigate('vip-plan')}
@@ -705,7 +700,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 launchLock.isLocked ? 'text-[#64748B]' : 'text-[#DBEAFE]'
               }`}
             >
-              {launchLock.isLocked ? 'Locked · Opens Dec 7, 12:00 Noon' : 'Add funds via Mobile Money'}
+              {launchLock.isLocked ? 'Locked · Opens Dec 7, 12:00 Noon' : 'Add funds via OBPay Gateway'}
             </span>
           </span>
         </button>
@@ -920,6 +915,16 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
             )}
           </div>
         </section>
+      </div>
+
+      {/* Interactive VIP & Referral Earning Table */}
+      <div id="earning-table-section">
+        <EarningTable
+          availableBalance={planPurchasableBalance}
+          ownedPlanIds={activeVips.map((v) => v.fundId)}
+          isLocked={launchLock.isLocked}
+          onSelectPlan={() => onNavigate('vip-plan')}
+        />
       </div>
 
       {/* Deposit / Withdraw Modal Sheet */}
@@ -1310,145 +1315,98 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 </div>
               )}
 
-              {modalMode === 'deposit' && (
+              {modalMode === 'deposit' ? (
+                <div className="space-y-3.5">
+                  <div className="rounded-xl border-2 border-[#2563EB] bg-gradient-to-br from-[#EFF6FF] to-white p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold uppercase tracking-wide text-[#1D4ED8] inline-flex items-center gap-1.5">
+                          <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          OBPay Online Gateway
+                        </p>
+                        <p className="font-mono text-[11px] text-[#475569] mt-0.5 break-all">
+                          {OBPAY_GATEWAY_URL}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyDepositNumber('obpay-link', OBPAY_GATEWAY_URL)}
+                        className="min-h-[34px] px-2.5 py-1.5 rounded-lg border border-[#93C5FD] bg-white text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {copiedDepositId === 'obpay-link' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <a
+                      href={OBPAY_GATEWAY_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] transition-colors inline-flex items-center justify-center gap-2 shadow-xs"
+                    >
+                      <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      Open OBPay Checkout ({formatCurrency(amountInput)})
+                    </a>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="obpay-sender-phone"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                    >
+                      Phone Number Used on OBPay
+                    </label>
+                    <input
+                      id="obpay-sender-phone"
+                      type="tel"
+                      required
+                      value={senderPhone}
+                      onChange={(e) => setSenderPhone(e.target.value)}
+                      placeholder="e.g., 0772123456"
+                      className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="obpay-tx-id"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                    >
+                      OBPay Transaction ID / Reference
+                    </label>
+                    <input
+                      id="obpay-tx-id"
+                      type="text"
+                      required
+                      minLength={4}
+                      value={transactionIdInput}
+                      onChange={(e) => setTransactionIdInput(e.target.value)}
+                      placeholder="Enter OBPay Transaction Reference / ID"
+                      className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-[#475569] leading-relaxed">
+                    1. Click Open OBPay Checkout above and complete payment. 2. Enter your Phone Number and OBPay Transaction Reference below, then submit to credit your wallet.
+                  </p>
+                </div>
+              ) : (
                 <div>
                   <label
-                    htmlFor="deposit-sender-phone"
+                    htmlFor="wallet-dest"
                     className="block text-xs font-medium text-[#0F172A] mb-1.5"
                   >
-                    Phone Number
+                    Destination Phone / Account
                   </label>
-                  <input
-                    id="deposit-sender-phone"
-                    type="tel"
-                    required
-                    value={senderPhone}
-                    onChange={(e) => setSenderPhone(e.target.value)}
-                    placeholder="e.g., 0772123456"
-                    className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor={modalMode === 'deposit' ? undefined : 'wallet-dest'}
-                  className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                >
-                  {modalMode === 'deposit'
-                    ? 'Deposit Gateway (Send Money To)'
-                    : 'Destination Phone / Account'}
-                </label>
-                {modalMode === 'deposit' ? (
-                  <div className="space-y-3">
-                    <div className="space-y-2.5">
-                      {DEPOSIT_CHANNELS.map((channel) => {
-                        const channelValue = `${channel.network} ${channel.number} (${channel.accountName})`;
-                        const isSelected = methodOrDest === channelValue;
-                        return (
-                          <div
-                            key={channel.id}
-                            onClick={() => setMethodOrDest(channelValue)}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setMethodOrDest(channelValue);
-                              }
-                            }}
-                            className={`rounded-xl border p-3.5 transition-colors cursor-pointer flex items-center justify-between gap-3 ${
-                              isSelected
-                                ? 'border-[#2563EB] bg-[#EFF6FF]/60 ring-1 ring-[#2563EB]'
-                                : 'border-[#E2E8F0] bg-[#F8FAFC] hover:bg-white'
-                            }`}
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${channel.accentBg} ${channel.accentText} ${channel.accentBorder}`}
-                                >
-                                  {channel.network}
-                                </span>
-                                <span className="font-mono text-sm font-bold text-[#0F172A] tabular-nums">
-                                  {channel.number}
-                                </span>
-                              </div>
-                              <p className="text-xs font-bold text-[#0F172A] truncate">
-                                ({channel.accountName})
-                              </p>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setMethodOrDest(channelValue);
-                                handleCopyDepositNumber(channel.id, channel.number);
-                              }}
-                              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                            >
-                              {copiedDepositId === channel.id ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5 text-[#059669]" aria-hidden="true" />
-                                  Copied
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                                  Copy
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="deposit-tx-id"
-                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                      >
-                        Deposit Transaction ID
-                      </label>
-                      <input
-                        id="deposit-tx-id"
-                        type="text"
-                        required
-                        minLength={4}
-                        value={transactionIdInput}
-                        onChange={(e) => setTransactionIdInput(e.target.value)}
-                        placeholder="Enter Mobile Money Transaction ID"
-                        className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="deposit-confirm-phone"
-                        className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                      >
-                        Phone Number
-                      </label>
-                      <input
-                        id="deposit-confirm-phone"
-                        type="tel"
-                        required
-                        value={senderPhone}
-                        onChange={(e) => setSenderPhone(e.target.value)}
-                        placeholder="Confirm phone number used to deposit"
-                        className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                      />
-                    </div>
-
-                    <p className="text-[11px] text-[#64748B] leading-relaxed">
-                      Send at least UGX 10,000 manually via MTN 0763369392 (AKERA ROGERS) or AIRTEL
-                      0749494576 (LANGOLDENISHOMONDI), enter your Deposit Transaction ID and phone
-                      number, then click Send for Admin approval.
-                    </p>
-                  </div>
-                ) : (
                   <div className="space-y-3">
                     {isWithdrawalAccountBound && (
                       <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1533,8 +1491,8 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
               {actionError && (
                 <p
@@ -1564,7 +1522,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                     !isWithdrawalAccountBound ||
                     todayWithdrawCount >= maxDailyWithdrawals)
                 }
-                className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] ${
+                className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 ${
                   modalMode === 'withdraw' &&
                   (!withdrawalWindow.isOpen ||
                     !hasActiveBell ||
@@ -1576,7 +1534,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 }`}
               >
                 {modalMode === 'deposit'
-                  ? `Send Deposit (${formatCurrency(amountInput)})`
+                  ? `Submit OBPay Deposit (${formatCurrency(amountInput)})`
                   : activeInvestor.withdrawFrozen
                   ? 'Withdrawals Frozen on Account'
                   : !isWithdrawalAccountBound

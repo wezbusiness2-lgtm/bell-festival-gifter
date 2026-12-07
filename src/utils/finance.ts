@@ -107,6 +107,25 @@ export function getUgandaTimeInfo(now = new Date()): {
 }
 
 export const MAX_DAILY_WITHDRAWALS = 2;
+const TEST_UNLOCK_STORAGE_KEY = 'bfg_test_unlock_override';
+
+export function isTestUnlockEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(TEST_UNLOCK_STORAGE_KEY) !== 'locked';
+  } catch {
+    return true;
+  }
+}
+
+export function setTestUnlockEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TEST_UNLOCK_STORAGE_KEY, enabled ? 'unlocked' : 'locked');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function getWithdrawalWindowStatus(now = new Date()): {
   isOpen: boolean;
@@ -119,7 +138,7 @@ export function getWithdrawalWindowStatus(now = new Date()): {
   const period = hours >= 12 ? 'PM' : 'AM';
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   const currentTimeLabel = `${hour12}:${String(minutes).padStart(2, '0')} ${period} EAT`;
-  const isOpen = hours >= 9 && hours < 20;
+  const isOpen = isTestUnlockEnabled() || (hours >= 9 && hours < 20);
   return {
     isOpen,
     windowLabel: '9:00 AM – 8:00 PM EAT (Admin Approved)',
@@ -146,7 +165,7 @@ export interface LaunchLockStatus {
 
 export function getLaunchLockStatus(now = new Date()): LaunchLockStatus {
   const diffMs = Math.max(0, PLATFORM_LAUNCH_MS - now.getTime());
-  const isLocked = diffMs > 0;
+  const isLocked = isTestUnlockEnabled() ? false : diffMs > 0;
   const totalSeconds = Math.floor(diffMs / 1000);
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);

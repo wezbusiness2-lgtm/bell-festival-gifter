@@ -1468,7 +1468,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (cleanTxId.length < 4) {
       return {
         ok: false,
-        error: 'Enter the Transaction ID from your MTN or Airtel confirmation SMS.',
+        error: 'Enter the OBPay Transaction ID or payment reference.',
       };
     }
 
@@ -1494,11 +1494,11 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       title: `Deposit via ${methodLabel} · From ${cleanPhone}`.slice(0, 200),
       amount: cleanAmount,
       signedDelta: cleanAmount,
-      referenceCode: cleanTxId,
+      referenceCode: cleanTxId.slice(0, 80),
       status: 'pending',
-      senderPhone: cleanPhone,
-      depositChannel: methodLabel,
-      transactionId: cleanTxId,
+      senderPhone: cleanPhone.slice(0, 24),
+      depositChannel: methodLabel.trim().slice(0, 40),
+      transactionId: cleanTxId.slice(0, 80),
       createdAt: now,
     };
 

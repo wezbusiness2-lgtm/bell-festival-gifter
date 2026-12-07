@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Eye, EyeOff } from 'lucide-react';
+import { CalendarClock, Eye, EyeOff, Table2, X } from 'lucide-react';
 import { DEFAULT_PLATFORM_REFERRAL_CODE, usePlatform } from '../context/PlatformContext';
 import { AppView } from '../types/investment';
 import { formatCurrency, getLaunchLockStatus } from '../utils/finance';
+import { EarningTable } from './EarningTable';
 
 const PENDING_REF_STORAGE_KEY = 'bfg_pending_ref_code';
 
@@ -48,6 +49,7 @@ export function InvestorRegister({
   } = usePlatform();
 
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [showEarningTable, setShowEarningTable] = useState(false);
   const [clockNow, setClockNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -747,7 +749,47 @@ export function InvestorRegister({
                 </div>
               </form>
             )}
+
+        <div className="mt-6 pt-4 border-t border-[#E2E8F0] flex items-center justify-between gap-3">
+          <p className="text-xs text-[#64748B]">
+            12 VIP tiers · 25% daily income for 90 days
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowEarningTable(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2563EB] hover:text-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+            View Earning Table
+          </button>
+        </div>
       </div>
+
+      {showEarningTable && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="VIP Earning Table"
+          className="fixed inset-0 z-50 bg-[#0F172A]/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#E6F0FF] p-3 sm:p-4 shadow-2xl space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-bold text-[#1E3A8A]">
+                Bell Festival Gifter · VIP Earning Schedule
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowEarningTable(false)}
+                aria-label="Close earning table"
+                className="w-9 h-9 rounded-full bg-white border border-[#93C5FD] flex items-center justify-center text-[#1E3A8A] hover:bg-[#EFF6FF] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <EarningTable isLocked={launchLock.isLocked} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

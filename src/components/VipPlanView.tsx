@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, CheckCircle2, Clock, Loader2, Lock, X } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, Clock, Loader2, Lock, Table2, X } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import { VIP_PLAN_IMAGE_URL } from '../data/funds';
 import { AppView, VipPlan } from '../types/investment';
 import { formatCurrency, getLaunchLockStatus } from '../utils/finance';
+import { EarningTable } from './EarningTable';
 
 interface VipPlanViewProps {
   onNavigate: (view: AppView) => void;
@@ -19,14 +20,19 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
   const {
     vipPlans,
     activeInvestor,
+    activeHoldings,
     planPurchasableBalance,
     unspentRegistrationBonus,
     investVipPlan,
   } = usePlatform();
   const [vipImgFailed, setVipImgFailed] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [purchasePrompt, setPurchasePrompt] = useState<PurchasePromptState | null>(null);
   const [clockNow, setClockNow] = useState(() => new Date());
   const purchaseTimerRef = useRef<number | null>(null);
+  const ownedVipIds = activeHoldings
+    .filter((h) => h.originType === 'vip_plan')
+    .map((h) => h.fundId);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(new Date()), 1000);
@@ -86,6 +92,32 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#DBEAFE] border border-[#93C5FD] rounded-xl">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-white text-[#1E3A8A] shadow-xs'
+                  : 'text-[#1E40AF] hover:text-[#1E3A8A]'
+              }`}
+            >
+              Cards &amp; Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-white text-[#1E3A8A] shadow-xs'
+                  : 'text-[#1E40AF] hover:text-[#1E3A8A]'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Earning Table
+            </button>
+          </div>
+
           <div className="text-left sm:text-right bg-[#EFF6FF] border border-[#93C5FD] rounded-xl px-4 py-2.5">
             <span className="text-xs text-[#1E40AF] font-medium">Available for Plans</span>
             <p className="font-mono text-lg font-bold text-[#1E3A8A] tabular-nums">
@@ -136,89 +168,100 @@ export function VipPlanView({ onNavigate }: VipPlanViewProps) {
         </section>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-        {vipPlans.map((plan) => (
-          <article
-            key={plan.id}
-            className="bg-white border border-[#93C5FD] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between gap-2.5"
-          >
-            <div>
-              <div className="flex items-center gap-2.5">
-                <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[#EFF6FF] border border-[#BFDBFE] shrink-0">
-                  {!vipImgFailed ? (
-                    <img
-                      src={VIP_PLAN_IMAGE_URL}
-                      alt={`${plan.tierLabel} · ${plan.name} Bell Festival festive edition`}
-                      referrerPolicy="no-referrer"
-                      draggable={false}
-                      onError={() => setVipImgFailed(true)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E]">
-                      <Bell className="w-4 h-4" aria-hidden="true" />
+      {viewMode === 'cards' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+          {vipPlans.map((plan) => (
+            <article
+              key={plan.id}
+              className="bg-white border border-[#93C5FD] rounded-2xl p-3.5 shadow-xs flex flex-col justify-between gap-2.5"
+            >
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[#EFF6FF] border border-[#BFDBFE] shrink-0">
+                    {!vipImgFailed ? (
+                      <img
+                        src={VIP_PLAN_IMAGE_URL}
+                        alt={`${plan.tierLabel} · ${plan.name} Bell Festival festive edition`}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        onError={() => setVipImgFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7] text-[#92400E]">
+                        <Bell className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-mono font-bold text-[#2563EB]">
+                        {plan.tierLabel}
+                      </span>
+                      <span className="font-mono text-[#64748B] truncate">
+                        {plan.dailyYieldPercent}%/d · {plan.durationDays}d
+                      </span>
                     </div>
-                  )}
+                    <h2 className="font-display text-base font-bold text-[#0F172A] leading-tight truncate mt-0.5">
+                      {plan.name}
+                    </h2>
+                  </div>
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono font-bold text-[#2563EB]">
-                      {plan.tierLabel}
-                    </span>
-                    <span className="font-mono text-[#64748B] truncate">
-                      {plan.dailyYieldPercent}%/d · {plan.durationDays}d
-                    </span>
+                <dl className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-1 text-xs">
+                  <div className="flex justify-between">
+                    <dt className="text-[#64748B]">Investment</dt>
+                    <dd className="font-mono font-bold text-[#0F172A] tabular-nums">
+                      {formatCurrency(plan.price)}
+                    </dd>
                   </div>
-                  <h2 className="font-display text-base font-bold text-[#0F172A] leading-tight truncate mt-0.5">
-                    {plan.name}
-                  </h2>
-                </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[#64748B]">Daily (25%)</dt>
+                    <dd className="font-mono font-semibold text-[#059669] tabular-nums">
+                      +{formatCurrency(plan.dailyEarnings)}/day
+                    </dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-[#64748B]">90-Day Return</dt>
+                    <dd className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                      {formatCurrency(plan.totalReturn)}
+                    </dd>
+                  </div>
+                </dl>
               </div>
 
-              <dl className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <dt className="text-[#64748B]">Investment</dt>
-                  <dd className="font-mono font-bold text-[#0F172A] tabular-nums">
-                    {formatCurrency(plan.price)}
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-[#64748B]">Daily (25%)</dt>
-                  <dd className="font-mono font-semibold text-[#059669] tabular-nums">
-                    +{formatCurrency(plan.dailyEarnings)}/day
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-[#64748B]">90-Day Return</dt>
-                  <dd className="font-mono font-semibold text-[#0F172A] tabular-nums">
-                    {formatCurrency(plan.totalReturn)}
-                  </dd>
-                </div>
-              </dl>
-            </div>
+              <button
+                type="button"
+                disabled={launchLock.isLocked || Boolean(purchasePrompt)}
+                onClick={() => handleInvestVip(plan)}
+                className={`w-full min-h-[38px] py-2 px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  launchLock.isLocked
+                    ? 'bg-[#E2E8F0] text-[#475569] cursor-not-allowed border border-[#CBD5E1]'
+                    : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer'
+                }`}
+              >
+                {launchLock.isLocked ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Locked · Dec 7, 12:00 Noon
+                  </>
+                ) : (
+                  `Invest ${formatCurrency(plan.price)}`
+                )}
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
 
-            <button
-              type="button"
-              disabled={launchLock.isLocked || Boolean(purchasePrompt)}
-              onClick={() => handleInvestVip(plan)}
-              className={`w-full min-h-[38px] py-2 px-3 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
-                launchLock.isLocked
-                  ? 'bg-[#E2E8F0] text-[#475569] cursor-not-allowed border border-[#CBD5E1]'
-                  : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer'
-              }`}
-            >
-              {launchLock.isLocked ? (
-                <>
-                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  Locked · Dec 7, 12:00 Noon
-                </>
-              ) : (
-                `Invest ${formatCurrency(plan.price)}`
-              )}
-            </button>
-          </article>
-        ))}
+      <div id="vip-earning-table">
+        <EarningTable
+          availableBalance={planPurchasableBalance}
+          ownedPlanIds={ownedVipIds}
+          isLocked={launchLock.isLocked}
+          onSelectPlan={handleInvestVip}
+        />
       </div>
 
       {/* Purchasing VIP Prompt Modal */}

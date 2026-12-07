@@ -344,7 +344,7 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
                   maxLength={60}
                   value={bindName}
                   onChange={(e) => setBindName(e.target.value)}
-                  placeholder="Full name registered on Mobile Money"
+                  placeholder="Full registered account name"
                   className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
               </div>
