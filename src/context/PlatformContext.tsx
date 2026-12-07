@@ -213,6 +213,10 @@ interface PlatformContextValue {
   adminRejectTransaction: (txId: string) => ActionResult;
   adminToggleBanInvestor: (investorId: string) => ActionResult<boolean>;
   adminToggleFreezeWithdraw: (investorId: string) => ActionResult<boolean>;
+  adminRemoveHolding: (
+    holdingId: string,
+    options?: { refundPrincipal?: boolean }
+  ) => ActionResult;
   adminDeleteInvestor: (investorId: string) => ActionResult;
   adminDeleteAllAccounts: (options?: { resetAdminPassword?: boolean }) => Promise<ActionResult>;
   resetDemoPlatform: () => Promise<void>;
@@ -2485,6 +2489,73 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     return { ok: true, data: nextFrozen };
   };
 
+  const adminRemoveHolding = (
+    holdingId: string,
+    options?: { refundPrincipal?: boolean }
+  ): ActionResult => {
+    if (!isAdmin) {
+      return { ok: false, error: 'Admin privileges are required for this action.' };
+    }
+    const targetHolding = stateRef.current.holdings.find((h) => h.id === holdingId);
+    if (!targetHolding) {
+      return { ok: false, error: 'Selected VIP plan or holding was not found.' };
+    }
+
+    const owner = stateRef.current.investors.find((inv) => inv.id === targetHolding.ownerId);
+    const shouldRefund = Boolean(options?.refundPrincipal);
+    const refundAmount =
+      shouldRefund && owner && targetHolding.principalAmount > 0
+        ? Math.round(targetHolding.principalAmount * 100) / 100
+        : 0;
+    const nextBalance =
+      owner && refundAmount > 0
+        ? Math.round((owner.cashBalance + refundAmount) * 100) / 100
+        : undefined;
+
+    const now = new Date().toISOString();
+    const planKindLabel = targetHolding.originType === 'vip_plan' ? 'VIP Plan' : 'Holding';
+    const removeTx: LedgerTransaction = {
+      id: `tx-rm-${makeUniqueSuffix()}`,
+      ownerId: targetHolding.ownerId,
+      type: 'admin_adjustment',
+      title: `Admin Removed ${targetHolding.fundName} (${planKindLabel})${
+        refundAmount > 0 ? ' · Principal Refunded' : ''
+      }`.slice(0, 200),
+      fundName: targetHolding.fundName.slice(0, 120),
+      amount: refundAmount,
+      signedDelta: refundAmount,
+      referenceCode: `REM-${Math.floor(1000 + Math.random() * 9000)}`,
+      createdAt: now,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      holdings: prev.holdings.filter((h) => h.id !== holdingId),
+      investors:
+        owner && nextBalance !== undefined
+          ? prev.investors.map((inv) =>
+              inv.id === owner.id ? { ...inv, cashBalance: nextBalance } : inv
+            )
+          : prev.investors,
+      transactions: [removeTx, ...prev.transactions],
+    }));
+
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'holdings', holdingId));
+    if (owner && nextBalance !== undefined) {
+      batch.update(doc(db, 'investors', owner.id), { cashBalance: nextBalance });
+    }
+    batch.set(
+      doc(db, 'transactions', removeTx.id),
+      sanitizeFirestoreDoc(removeTx, TX_OPT_STRING_KEYS)
+    );
+    batch
+      .commit()
+      .catch((err) => captureAsyncError(err, OperationType.DELETE, `holdings/${holdingId}`));
+
+    return { ok: true };
+  };
+
   const adminDeleteInvestor = (investorId: string): ActionResult => {
     if (!isAdmin) {
       return { ok: false, error: 'Admin privileges are required for this action.' };
@@ -2985,6 +3056,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         adminRejectTransaction,
         adminToggleBanInvestor,
         adminToggleFreezeWithdraw,
+        adminRemoveHolding,
         adminDeleteInvestor,
         adminDeleteAllAccounts,
         resetDemoPlatform,

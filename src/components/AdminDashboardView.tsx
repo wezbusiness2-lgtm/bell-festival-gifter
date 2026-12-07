@@ -48,6 +48,7 @@ export function AdminDashboardView() {
     adminRejectTransaction,
     adminToggleBanInvestor,
     adminToggleFreezeWithdraw,
+    adminRemoveHolding,
     adminDeleteInvestor,
     adminDeleteAllAccounts,
   } = usePlatform();
@@ -89,6 +90,9 @@ export function AdminDashboardView() {
     'all' | 'active' | 'banned' | 'frozen'
   >('all');
   const [selectedReviewInvestorId, setSelectedReviewInvestorId] = useState<string | null>(null);
+  const [confirmRemoveHoldingId, setConfirmRemoveHoldingId] = useState<string | null>(null);
+  const [reviewHoldingSuccess, setReviewHoldingSuccess] = useState<string | null>(null);
+  const [reviewHoldingError, setReviewHoldingError] = useState<string | null>(null);
   const [confirmDeleteInvestorId, setConfirmDeleteInvestorId] = useState<string | null>(null);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [isResettingAll, setIsResettingAll] = useState(false);
@@ -432,6 +436,26 @@ export function AdminDashboardView() {
       setSelectedReviewInvestorId(null);
     }
     setAccountMgmtSuccess(`Deleted investor account ${inv.name} (@${inv.username}).`);
+  };
+
+  const handleRemoveInvestorHolding = (
+    holdingId: string,
+    fundName: string,
+    refundPrincipal: boolean
+  ) => {
+    setReviewHoldingError(null);
+    setReviewHoldingSuccess(null);
+    const res = adminRemoveHolding(holdingId, { refundPrincipal });
+    if (!res.ok) {
+      setReviewHoldingError(res.error ?? 'Could not remove VIP plan.');
+      return;
+    }
+    setConfirmRemoveHoldingId(null);
+    const msg = refundPrincipal
+      ? `Removed ${fundName} and refunded principal to investor balance.`
+      : `Removed ${fundName} from investor account.`;
+    setReviewHoldingSuccess(msg);
+    setAccountMgmtSuccess(msg);
   };
 
   const handleDeleteAllAccountsAndRefresh = async () => {
@@ -1779,7 +1803,9 @@ export function AdminDashboardView() {
                   }`}
                 >
                   {tx.signedDelta === 0
-                    ? `Free (${formatCurrency(tx.amount)})`
+                    ? tx.title.startsWith('Admin Removed')
+                      ? 'Removed'
+                      : `Free (${formatCurrency(tx.amount)})`
                     : `${tx.signedDelta > 0 ? '+' : ''}${formatCurrency(tx.signedDelta)}`}
                 </span>
               </div>
@@ -1829,6 +1855,9 @@ export function AdminDashboardView() {
                 onClick={() => {
                   setSelectedReviewInvestorId(null);
                   setConfirmDeleteInvestorId(null);
+                  setConfirmRemoveHoldingId(null);
+                  setReviewHoldingSuccess(null);
+                  setReviewHoldingError(null);
                 }}
                 aria-label="Close investor review"
                 className="w-9 h-9 rounded-full border border-[#E2E8F0] flex items-center justify-center text-[#0F172A] shrink-0 cursor-pointer"
@@ -1942,6 +1971,22 @@ export function AdminDashboardView() {
               <h3 className="text-sm font-bold text-[#0F172A]">
                 Active Plans &amp; Holdings ({reviewDetails.holdings.length})
               </h3>
+              {reviewHoldingError && (
+                <p
+                  role="alert"
+                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-2.5"
+                >
+                  {reviewHoldingError}
+                </p>
+              )}
+              {reviewHoldingSuccess && (
+                <p
+                  role="status"
+                  className="text-xs text-[#059669] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl p-2.5"
+                >
+                  {reviewHoldingSuccess}
+                </p>
+              )}
               {reviewDetails.holdings.length === 0 ? (
                 <p className="text-xs text-[#64748B] border border-[#E2E8F0] rounded-xl p-3">
                   This investor has no active VIP plans or holdings.
@@ -1951,23 +1996,67 @@ export function AdminDashboardView() {
                   {reviewDetails.holdings.map((h) => (
                     <div
                       key={h.id}
-                      className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      className="px-4 py-3 space-y-2.5 text-xs"
                     >
-                      <div>
-                        <p className="font-semibold text-[#0F172A]">{h.fundName}</p>
-                        <p className="font-mono text-[#64748B]">
-                          {h.originType === 'vip_plan' ? 'VIP Plan' : 'Direct Fund'} · Acquired{' '}
-                          {formatShortDate(h.acquiredAt)}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#0F172A]">{h.fundName}</p>
+                          <p className="font-mono text-[#64748B]">
+                            {h.originType === 'vip_plan' ? 'VIP Plan' : 'Direct Fund'} · Acquired{' '}
+                            {formatShortDate(h.acquiredAt)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <div className="text-right font-mono tabular-nums">
+                            <p className="font-bold text-[#0F172A]">
+                              {formatCurrency(h.principalAmount)}
+                            </p>
+                            {h.dailyEarnings ? (
+                              <p className="text-[#059669]">+{formatCurrency(h.dailyEarnings)} / day</p>
+                            ) : null}
+                          </div>
+                          {confirmRemoveHoldingId !== h.id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmRemoveHoldingId(h.id);
+                                setReviewHoldingError(null);
+                                setReviewHoldingSuccess(null);
+                              }}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#FECACA] bg-white text-[#B91C1C] font-semibold hover:bg-[#FEF2F2] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right font-mono tabular-nums">
-                        <p className="font-bold text-[#0F172A]">
-                          {formatCurrency(h.principalAmount)}
-                        </p>
-                        {h.dailyEarnings ? (
-                          <p className="text-[#059669]">+{formatCurrency(h.dailyEarnings)} / day</p>
-                        ) : null}
-                      </div>
+
+                      {confirmRemoveHoldingId === h.id && (
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveInvestorHolding(h.id, h.fundName, false)}
+                            className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B] cursor-pointer"
+                          >
+                            Remove Only
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveInvestorHolding(h.id, h.fundName, true)}
+                            className="min-h-[34px] px-3 py-1.5 rounded-lg bg-[#2563EB] text-white font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+                          >
+                            Remove + Refund ({formatCurrency(h.principalAmount)})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveHoldingId(null)}
+                            className="min-h-[34px] px-3 py-1.5 rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] font-semibold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
