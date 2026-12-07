@@ -6,6 +6,10 @@
   },
   "rewrites": [
     {
+      "source": "/obpay/webhook",
+      "destination": "/api/obpay/webhook"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

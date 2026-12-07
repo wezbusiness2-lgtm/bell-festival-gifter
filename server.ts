@@ -11,6 +11,11 @@ import {
   handleSendPayout,
   handleWebhook,
 } from './server/pesajetService.ts';
+import {
+  handleGetObPayConfig,
+  handleObPayCollect,
+  handleObPayWebhook,
+} from './server/obpayService.ts';
 
 const PORT = 3000;
 
@@ -34,7 +39,43 @@ async function startServer() {
     }
   );
 
+  // Raw body parser exclusively for ObPay webhook HMAC-SHA256 signature verification
+  app.post(
+    ['/api/obpay/webhook', '/obpay/webhook'],
+    express.raw({ type: '*/*' }),
+    async (req, res) => {
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body.toString('utf8')
+        : typeof req.body === 'string'
+        ? req.body
+        : JSON.stringify(req.body ?? {});
+      const rawSig = req.headers['x-obpay-signature'];
+      const signature = Array.isArray(rawSig) ? rawSig[0] : rawSig;
+      const result = await handleObPayWebhook(rawBody, signature);
+      res.status(result.status).json(result.body);
+    }
+  );
+
   app.use(express.json({ limit: '1mb' }));
+
+  app.get(['/api/obpay/webhook', '/obpay/webhook'], (_req, res) => {
+    const result = handleGetObPayConfig();
+    res.status(result.status).json({
+      ...result.body,
+      endpoint: '/api/obpay/webhook',
+      accepts: 'POST',
+    });
+  });
+
+  app.get('/api/obpay/config', (_req, res) => {
+    const result = handleGetObPayConfig();
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/obpay/collect', async (req, res) => {
+    const result = await handleObPayCollect(req.body);
+    res.status(result.status).json(result.body);
+  });
 
   app.get('/api/pesajet/config', (_req, res) => {
     const result = handleGetPesaJetConfig();
