@@ -49,6 +49,7 @@ export function AdminDashboardView() {
     adminToggleBanInvestor,
     adminToggleFreezeWithdraw,
     adminRemoveHolding,
+    adminRemoveAllInvestorHoldings,
     adminDeleteInvestor,
     adminDeleteAllAccounts,
   } = usePlatform();
@@ -90,6 +91,9 @@ export function AdminDashboardView() {
     'all' | 'active' | 'banned' | 'frozen'
   >('all');
   const [selectedReviewInvestorId, setSelectedReviewInvestorId] = useState<string | null>(null);
+  const [expandedRemovePlansInvestorId, setExpandedRemovePlansInvestorId] = useState<string | null>(
+    null
+  );
   const [confirmRemoveHoldingId, setConfirmRemoveHoldingId] = useState<string | null>(null);
   const [reviewHoldingSuccess, setReviewHoldingSuccess] = useState<string | null>(null);
   const [reviewHoldingError, setReviewHoldingError] = useState<string | null>(null);
@@ -456,6 +460,25 @@ export function AdminDashboardView() {
       : `Removed ${fundName} from investor account.`;
     setReviewHoldingSuccess(msg);
     setAccountMgmtSuccess(msg);
+  };
+
+  const handleRemoveAllInvestorPlans = (
+    inv: InvestorProfile,
+    refundPrincipal: boolean
+  ) => {
+    setAccountMgmtError(null);
+    setAccountMgmtSuccess(null);
+    const res = adminRemoveAllInvestorHoldings(inv.id, { refundPrincipal });
+    if (!res.ok) {
+      setAccountMgmtError(res.error ?? 'Could not remove investor plans.');
+      return;
+    }
+    setExpandedRemovePlansInvestorId(null);
+    setAccountMgmtSuccess(
+      refundPrincipal
+        ? `Removed ${res.data ?? 0} plan(s) for ${inv.name} (@${inv.username}) and refunded principal to balance.`
+        : `Removed ${res.data ?? 0} plan(s) for ${inv.name} (@${inv.username}).`
+    );
   };
 
   const handleDeleteAllAccountsAndRefresh = async () => {
@@ -1615,6 +1638,10 @@ export function AdminDashboardView() {
               };
               const isActiveInvestor = m.activeVipCount > 0;
               const isConfirmingDelete = confirmDeleteInvestorId === inv.id;
+              const isRemovingPlans = expandedRemovePlansInvestorId === inv.id;
+              const investorHoldings = isRemovingPlans
+                ? holdings.filter((h) => h.ownerId === inv.id)
+                : [];
 
               return (
                 <div
@@ -1758,8 +1785,137 @@ export function AdminDashboardView() {
                       >
                         Adjust
                       </button>
+
+                      {m.totalHoldingsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExpandedRemovePlansInvestorId((prev) =>
+                              prev === inv.id ? null : inv.id
+                            );
+                            setAccountMgmtError(null);
+                            setAccountMgmtSuccess(null);
+                          }}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                            isRemovingPlans
+                              ? 'border-[#B91C1C] bg-[#B91C1C] text-white'
+                              : 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]'
+                          }`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Remove Plans ({m.totalHoldingsCount})
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {isRemovingPlans && (
+                    <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2]/60 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[#991B1B]">
+                          Remove Active Plans for {inv.name} ({investorHoldings.length})
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {investorHoldings.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAllInvestorPlans(inv, false)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
+                              >
+                                Remove All Only
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveAllInvestorPlans(inv, true)}
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+                              >
+                                Remove All + Refund
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setExpandedRemovePlansInvestorId(null)}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold text-[#64748B] cursor-pointer"
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </div>
+
+                      {investorHoldings.length === 0 ? (
+                        <p className="text-xs text-[#64748B]">No active plans left.</p>
+                      ) : (
+                        <div className="bg-white border border-[#FECACA]/80 rounded-lg divide-y divide-[#E2E8F0]">
+                          {investorHoldings.map((h) => (
+                            <div
+                              key={h.id}
+                              className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-[#0F172A] truncate">
+                                  {h.fundName}
+                                </p>
+                                <p className="font-mono text-[#64748B]">
+                                  {formatCurrency(h.principalAmount)}
+                                  {h.dailyEarnings
+                                    ? ` · +${formatCurrency(h.dailyEarnings)}/day`
+                                    : ''}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccountMgmtError(null);
+                                    setAccountMgmtSuccess(null);
+                                    const res = adminRemoveHolding(h.id, {
+                                      refundPrincipal: false,
+                                    });
+                                    if (!res.ok) {
+                                      setAccountMgmtError(
+                                        res.error ?? 'Could not remove plan.'
+                                      );
+                                      return;
+                                    }
+                                    setAccountMgmtSuccess(
+                                      `Removed ${h.fundName} from ${inv.name} (@${inv.username}).`
+                                    );
+                                  }}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#B91C1C] text-white text-[11px] font-semibold hover:bg-[#991B1B] cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAccountMgmtError(null);
+                                    setAccountMgmtSuccess(null);
+                                    const res = adminRemoveHolding(h.id, {
+                                      refundPrincipal: true,
+                                    });
+                                    if (!res.ok) {
+                                      setAccountMgmtError(
+                                        res.error ?? 'Could not remove plan.'
+                                      );
+                                      return;
+                                    }
+                                    setAccountMgmtSuccess(
+                                      `Removed ${h.fundName} for ${inv.name} and refunded ${formatCurrency(h.principalAmount)}.`
+                                    );
+                                  }}
+                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+                                >
+                                  +Refund
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
