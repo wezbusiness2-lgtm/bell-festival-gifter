@@ -177,7 +177,7 @@ interface PlatformContextValue {
     amount: number,
     methodLabel: string,
     senderPhone: string,
-    transactionId: string
+    transactionId?: string
   ) => ActionResult<{ txId: string; referenceCode: string }>;
   withdrawCash: (
     amount: number,
@@ -1439,7 +1439,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     amount: number,
     methodLabel: string,
     senderPhone: string,
-    transactionId: string
+    transactionId?: string
   ): ActionResult<{ txId: string; referenceCode: string }> => {
     const launchLock = getLaunchLockStatus();
     if (launchLock.isLocked) {
@@ -1460,17 +1460,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (phoneDigits.length < 7 || phoneDigits.length > 15) {
       return {
         ok: false,
-        error: 'Enter the valid mobile number (7–15 digits) used for the deposit.',
+        error: 'Enter a valid phone number (7–15 digits) before opening OBPay.',
       };
     }
 
-    const cleanTxId = (transactionId ?? '').trim();
-    if (cleanTxId.length < 4) {
-      return {
-        ok: false,
-        error: 'Enter the Transaction ID received after approving your deposit PIN.',
-      };
-    }
+    const providedTxId = (transactionId ?? '').trim();
+    const cleanTxId =
+      providedTxId.length >= 4
+        ? providedTxId
+        : `OBP-${makeUniqueSuffix().toUpperCase()}`;
 
     const duplicateTx = stateRef.current.transactions.some(
       (t) =>
