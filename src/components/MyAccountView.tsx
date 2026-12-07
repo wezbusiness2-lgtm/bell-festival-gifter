@@ -210,7 +210,7 @@ export function MyAccountView({ onNavigate }: MyAccountViewProps) {
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-[#1E3A8A]">Official Group</p>
             <p className="text-[11px] sm:text-xs text-[#475569] truncate mt-0.5">
-              Telegram &amp; WhatsApp
+              WhatsApp community
             </p>
           </div>
         </button>

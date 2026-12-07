@@ -1,4 +1,4 @@
-import { MessageCircle, Send, Users, X } from 'lucide-react';
+import { MessageCircle, Users, X } from 'lucide-react';
 
 interface OfficialGroupModalProps {
   open: boolean;
@@ -63,33 +63,6 @@ export function OfficialGroupModal({
         </div>
 
         <div className="space-y-3 select-none" onContextMenu={(e) => e.preventDefault()}>
-          {/* Telegram Official Channel */}
-          <div className="border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
-                  <Send className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#0F172A]">Official Telegram Group</p>
-                  <p className="text-[11px] text-[#64748B]">
-                    Verified investor announcements &amp; support channel
-                  </p>
-                </div>
-              </div>
-            </div>
-            <a
-              href="https://t.me/+i3UTOY4bBQIwZjE0"
-              target="_blank"
-              rel="noopener noreferrer"
-              onContextMenu={(e) => e.preventDefault()}
-              className="w-full min-h-[42px] px-3 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#1D4ED8] transition-colors select-none"
-            >
-              <Send className="w-3.5 h-3.5" aria-hidden="true" />
-              Join Telegram
-            </a>
-          </div>
-
           {/* WhatsApp Official Group */}
           <div className="border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
