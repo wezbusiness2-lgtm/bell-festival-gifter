@@ -1018,15 +1018,13 @@ export function AdminDashboardView() {
                           {tx.senderPhone ?? 'Not provided'}
                         </span>
                       </p>
-                      {!tx.depositChannel?.startsWith('OBPay') && (
-                        <p>
-                          Transaction ID:{' '}
-                          <span className="font-semibold text-[#2563EB]">
-                            {tx.transactionId ?? 'Not provided'}
-                          </span>
-                        </p>
-                      )}
-                      {tx.depositChannel && <p>Gateway: {tx.depositChannel}</p>}
+                      <p>
+                        Transaction ID:{' '}
+                        <span className="font-semibold text-[#2563EB]">
+                          {tx.transactionId ?? 'Not provided'}
+                        </span>
+                      </p>
+                      {tx.depositChannel && <p>Channel: {tx.depositChannel}</p>}
                       <p className="text-[#64748B]">
                         {formatShortDate(tx.createdAt)}
                         {tx.referenceCode ? ` · ${tx.referenceCode}` : ''}

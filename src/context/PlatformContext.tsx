@@ -1460,15 +1460,17 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (phoneDigits.length < 7 || phoneDigits.length > 15) {
       return {
         ok: false,
-        error: 'Enter a valid phone number (7–15 digits) before opening OBPay.',
+        error: 'Enter a valid Mobile Money phone number (7–15 digits).',
       };
     }
 
-    const providedTxId = (transactionId ?? '').trim();
-    const cleanTxId =
-      providedTxId.length >= 4
-        ? providedTxId
-        : `OBP-${makeUniqueSuffix().toUpperCase()}`;
+    const cleanTxId = (transactionId ?? '').trim();
+    if (cleanTxId.length < 4) {
+      return {
+        ok: false,
+        error: 'Enter the Mobile Money Transaction ID from your SMS receipt (at least 4 characters).',
+      };
+    }
 
     const duplicateTx = stateRef.current.transactions.some(
       (t) =>

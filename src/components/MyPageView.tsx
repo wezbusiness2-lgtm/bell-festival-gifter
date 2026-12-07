@@ -5,16 +5,17 @@ import {
   Bell,
   Calendar,
   CalendarCheck,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  ExternalLink,
+  Copy,
   Eye,
   EyeOff,
-  Globe,
   Lock,
   ShieldCheck,
+  Smartphone,
   TrendingUp,
   Wallet,
   X,
@@ -37,8 +38,35 @@ interface MyPageViewProps {
   onNavigate: (view: AppView) => void;
 }
 
-const OBPAY_GATEWAY_URL = 'https://obpay.online/pay/website-evlu';
-const OBPAY_CHANNEL_LABEL = 'OBPay Gateway (website-evlu)';
+type MobileMoneyNetwork = 'mtn' | 'airtel';
+
+interface MobileMoneyAccountOption {
+  id: MobileMoneyNetwork;
+  networkLabel: string;
+  shortLabel: string;
+  phoneNumber: string;
+  accountName: string;
+  channelLabel: string;
+}
+
+const MOBILE_MONEY_ACCOUNTS: MobileMoneyAccountOption[] = [
+  {
+    id: 'mtn',
+    networkLabel: 'MTN Mobile Money',
+    shortLabel: 'MTN',
+    phoneNumber: '0763369392',
+    accountName: 'AKERA ROGERS',
+    channelLabel: 'MTN Mobile Money (0763369392)',
+  },
+  {
+    id: 'airtel',
+    networkLabel: 'Airtel Money',
+    shortLabel: 'AIRTEL',
+    phoneNumber: '0749494576',
+    accountName: 'LANGOL DENISH OMONDI',
+    channelLabel: 'Airtel Money (0749494576)',
+  },
+];
 
 function getVipDayProgress(acquiredAt: string, durationDays = 90, daysCredited?: number) {
   if (typeof daysCredited === 'number') {
@@ -102,11 +130,20 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     netAmount: number;
     destination: string;
   } | null>(null);
+  const [selectedMomoNetwork, setSelectedMomoNetwork] = useState<MobileMoneyNetwork>('mtn');
+  const [copiedMomoNetwork, setCopiedMomoNetwork] = useState<MobileMoneyNetwork | null>(null);
+  const [submittedDepositReceipt, setSubmittedDepositReceipt] = useState<{
+    referenceCode: string;
+    amount: number;
+    senderPhone: string;
+    account: MobileMoneyAccountOption;
+  } | null>(null);
   const [amountInput, setAmountInput] = useState<number>(10000);
   const [methodOrDest, setMethodOrDest] = useState<string>(
     activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
   );
   const [senderPhone, setSenderPhone] = useState<string>(activeInvestor.phoneNumber);
+  const [transactionIdInput, setTransactionIdInput] = useState<string>('');
   const [withdrawPasswordInput, setWithdrawPasswordInput] = useState<string>('');
   const [showWithdrawPassword, setShowWithdrawPassword] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -122,6 +159,8 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const ugandaTime = getUgandaTimeInfo(clockNow);
   const withdrawalWindow = getWithdrawalWindowStatus(clockNow);
   const launchLock = getLaunchLockStatus(clockNow);
+  const selectedMomoAccount =
+    MOBILE_MONEY_ACCOUNTS.find((acc) => acc.id === selectedMomoNetwork) ?? MOBILE_MONEY_ACCOUNTS[0];
   const safeWithdrawAmount = Number.isFinite(amountInput) && amountInput > 0 ? amountInput : 0;
   const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
   const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
@@ -133,33 +172,34 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setModalMode(type);
     setSubmittedWithdrawTxId(null);
     setSubmittedWithdrawFallback(null);
+    setSubmittedDepositReceipt(null);
+    setSelectedMomoNetwork('mtn');
+    setCopiedMomoNetwork(null);
     setAmountInput(type === 'deposit' ? 10000 : 5000);
     setMethodOrDest(
       type === 'deposit'
-        ? OBPAY_CHANNEL_LABEL
+        ? MOBILE_MONEY_ACCOUNTS[0].channelLabel
         : activeInvestor.boundPhoneNumber || activeInvestor.phoneNumber
     );
     setSenderPhone(activeInvestor.phoneNumber);
+    setTransactionIdInput('');
     setWithdrawPasswordInput('');
     setShowWithdrawPassword(false);
     setActionError(null);
     setActionSuccess(null);
   };
 
-  const handleObpayDepositClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    setActionError(null);
-    setActionSuccess(null);
-
-    const res = depositCash(amountInput, OBPAY_CHANNEL_LABEL, senderPhone);
-    if (!res.ok) {
-      e.preventDefault();
-      setActionError(res.error ?? 'Could not open OBPay checkout.');
-      return;
+  const handleCopyMomoNumber = async (account: MobileMoneyAccountOption) => {
+    setSelectedMomoNetwork(account.id);
+    try {
+      await navigator.clipboard.writeText(account.phoneNumber);
+      setCopiedMomoNetwork(account.id);
+      window.setTimeout(() => {
+        setCopiedMomoNetwork((prev) => (prev === account.id ? null : prev));
+      }, 2000);
+    } catch {
+      setCopiedMomoNetwork(account.id);
     }
-
-    setActionSuccess(
-      `Opening OBPay checkout for ${formatCurrency(amountInput)}...`
-    );
   };
 
   const handleConfirmAction = (e: React.FormEvent) => {
@@ -168,8 +208,26 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     setActionSuccess(null);
 
     if (modalMode === 'deposit') {
-      setActionError('Tap Submit OBPay Deposit below to pay via OBPay.');
-      return;
+      const res = depositCash(
+        amountInput,
+        selectedMomoAccount.channelLabel,
+        senderPhone,
+        transactionIdInput
+      );
+      if (!res.ok || !res.data) {
+        setActionError(res.error ?? 'Deposit submission failed.');
+        return;
+      }
+      setSubmittedDepositReceipt({
+        referenceCode: res.data.referenceCode,
+        amount: Math.round(amountInput * 100) / 100,
+        senderPhone: senderPhone.trim(),
+        account: selectedMomoAccount,
+      });
+      setTransactionIdInput('');
+      setActionSuccess(
+        `Mobile Money deposit submitted (${res.data.referenceCode}). Pending Admin verification.`
+      );
     } else if (modalMode === 'withdraw') {
       const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
       if (!res.ok || !res.data) {
@@ -686,7 +744,9 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 launchLock.isLocked ? 'text-[#64748B]' : 'text-[#DBEAFE]'
               }`}
             >
-              {launchLock.isLocked ? 'Locked · Opens Dec 7, 12:00 Noon' : 'Add funds via OBPay Gateway'}
+              {launchLock.isLocked
+                ? 'Locked · Opens Dec 7, 12:00 Noon'
+                : 'Add funds via MTN / Airtel Mobile Money'}
             </span>
           </span>
         </button>
@@ -1002,7 +1062,74 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 </div>
               )}
 
-              {modalMode === 'withdraw' && (submittedWithdrawTx || submittedWithdrawFallback) ? (
+              {modalMode === 'deposit' && submittedDepositReceipt ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4 space-y-1.5">
+                    <p className="text-xs font-bold text-[#1D4ED8]">
+                      Deposit Submitted — Pending Admin Approval
+                    </p>
+                    <p className="text-xs text-[#334155] leading-relaxed">
+                      Your Mobile Money transfer details have been logged. Once Admin verifies the
+                      payment receipt, your Account Balance updates automatically.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#64748B]">Network</span>
+                      <span className="font-bold text-[#0F172A]">
+                        {submittedDepositReceipt.account.networkLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#64748B]">Paid To</span>
+                      <span className="font-mono font-semibold text-[#0F172A] text-right">
+                        {submittedDepositReceipt.account.phoneNumber} ·{' '}
+                        {submittedDepositReceipt.account.accountName}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#64748B]">Sender Number</span>
+                      <span className="font-mono font-semibold text-[#0F172A]">
+                        {submittedDepositReceipt.senderPhone}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#64748B]">Transaction ID</span>
+                      <span className="font-mono font-bold text-[#2563EB]">
+                        {submittedDepositReceipt.referenceCode}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-[#E2E8F0] font-bold">
+                      <span className="text-[#0F172A]">Deposit Amount</span>
+                      <span className="font-mono text-[#059669] tabular-nums">
+                        +{formatCurrency(submittedDepositReceipt.amount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmittedDepositReceipt(null);
+                        setActionError(null);
+                        setActionSuccess(null);
+                      }}
+                      className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] cursor-pointer"
+                    >
+                      New Deposit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalMode(null)}
+                      className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ) : modalMode === 'withdraw' && (submittedWithdrawTx || submittedWithdrawFallback) ? (
                 <div className="space-y-4">
                   <div
                     className={`rounded-xl border p-4 space-y-2 ${
@@ -1303,35 +1430,141 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
               {modalMode === 'deposit' ? (
                 <div className="space-y-3.5">
-                  <div
-                    onCopy={(e) => e.preventDefault()}
-                    onCut={(e) => e.preventDefault()}
-                    onContextMenu={(e) => e.preventDefault()}
-                    className="rounded-xl border border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF] to-white p-4 select-none [-webkit-touch-callout:none]"
-                  >
-                    <p className="text-xs font-extrabold uppercase tracking-wide text-[#1D4ED8] inline-flex items-center gap-1.5">
-                      <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      OBPay Online Gateway
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[#0F172A]">
+                      Select Mobile Money Receiver
                     </p>
-                    <p className="text-[11px] text-[#475569] mt-1">
-                      Protected checkout session · Direct payment redirect
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {MOBILE_MONEY_ACCOUNTS.map((account) => {
+                        const isSelected = selectedMomoNetwork === account.id;
+                        const isMtn = account.id === 'mtn';
+                        const isCopied = copiedMomoNetwork === account.id;
+                        return (
+                          <div
+                            key={account.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedMomoNetwork(account.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedMomoNetwork(account.id);
+                              }
+                            }}
+                            aria-pressed={isSelected}
+                            className={`rounded-xl border-2 p-3.5 transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-[#2563EB] bg-[#EFF6FF]/70 shadow-xs'
+                                : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#93C5FD]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wide uppercase border ${
+                                      isMtn
+                                        ? 'bg-[#FEF08A] text-[#854D0E] border-[#FACC15]'
+                                        : 'bg-[#FEE2E2] text-[#991B1B] border-[#FCA5A5]'
+                                    }`}
+                                  >
+                                    {account.shortLabel}
+                                  </span>
+                                  <span className="text-xs font-bold text-[#0F172A]">
+                                    {account.networkLabel}
+                                  </span>
+                                </div>
+                                <p className="font-mono text-base font-extrabold text-[#1E3A8A] tabular-nums">
+                                  {account.phoneNumber}
+                                </p>
+                                <p className="text-xs font-semibold text-[#334155]">
+                                  {account.accountName}
+                                </p>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleCopyMomoNumber(account);
+                                }}
+                                className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                                  isCopied
+                                    ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                                    : 'bg-white border-[#CBD5E1] text-[#0F172A] hover:bg-[#F1F5F9]'
+                                }`}
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                    Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-3.5 space-y-1">
+                    <p className="text-xs font-bold text-[#1D4ED8] inline-flex items-center gap-1.5">
+                      <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      How to Deposit via {selectedMomoAccount.networkLabel}
+                    </p>
+                    <p className="text-xs text-[#334155] leading-relaxed">
+                      Send{' '}
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        {formatCurrency(amountInput > 0 ? amountInput : 10000)}
+                      </span>{' '}
+                      to{' '}
+                      <span className="font-mono font-bold text-[#1E3A8A]">
+                        {selectedMomoAccount.phoneNumber}
+                      </span>{' '}
+                      (<span className="font-bold">{selectedMomoAccount.accountName}</span>), then
+                      enter your sending phone number and the SMS Transaction ID below.
                     </p>
                   </div>
 
                   <div>
                     <label
-                      htmlFor="obpay-sender-phone"
+                      htmlFor="momo-sender-phone"
                       className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
-                      Phone Number
+                      Your Mobile Money Number
                     </label>
                     <input
-                      id="obpay-sender-phone"
+                      id="momo-sender-phone"
                       type="tel"
                       required
                       value={senderPhone}
                       onChange={(e) => setSenderPhone(e.target.value)}
                       placeholder="e.g., 0772123456"
+                      className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="momo-transaction-id"
+                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                    >
+                      Mobile Money Transaction ID
+                    </label>
+                    <input
+                      id="momo-transaction-id"
+                      type="text"
+                      required
+                      minLength={4}
+                      value={transactionIdInput}
+                      onChange={(e) => setTransactionIdInput(e.target.value)}
+                      placeholder="Enter Transaction ID from SMS receipt"
                       className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                   </div>
@@ -1450,19 +1683,13 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
               )}
 
               {modalMode === 'deposit' ? (
-                <a
-                  href={OBPAY_GATEWAY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={handleObpayDepositClick}
-                  onCopy={(e) => e.preventDefault()}
-                  onContextMenu={(e) => e.preventDefault()}
-                  draggable={false}
-                  className="w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer select-none [-webkit-touch-callout:none]"
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
                 >
-                  <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  Submit OBPay Deposit ({formatCurrency(amountInput)})
-                </a>
+                  <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Submit {selectedMomoAccount.shortLabel} Deposit ({formatCurrency(amountInput)})
+                </button>
               ) : (
                 <button
                   type="submit"
