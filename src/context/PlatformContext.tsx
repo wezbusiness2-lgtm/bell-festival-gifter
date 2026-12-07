@@ -178,7 +178,7 @@ interface PlatformContextValue {
     methodLabel: string,
     senderPhone: string,
     transactionId: string
-  ) => ActionResult;
+  ) => ActionResult<{ txId: string; referenceCode: string }>;
   withdrawCash: (
     amount: number,
     destination: string,
@@ -1440,7 +1440,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     methodLabel: string,
     senderPhone: string,
     transactionId: string
-  ): ActionResult => {
+  ): ActionResult<{ txId: string; referenceCode: string }> => {
     const launchLock = getLaunchLockStatus();
     if (launchLock.isLocked) {
       return { ok: false, error: launchLock.lockMessage };
@@ -1460,15 +1460,15 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     if (phoneDigits.length < 7 || phoneDigits.length > 15) {
       return {
         ok: false,
-        error: 'Enter the valid mobile number (7–15 digits) you used to send the deposit.',
+        error: 'Enter the valid mobile number (7–15 digits) used for the deposit.',
       };
     }
 
-    const cleanTxId = transactionId.trim();
+    const cleanTxId = (transactionId ?? '').trim();
     if (cleanTxId.length < 4) {
       return {
         ok: false,
-        error: 'Enter the OBPay Transaction ID or payment reference.',
+        error: 'Enter the Transaction ID received after approving your deposit PIN.',
       };
     }
 
@@ -1512,7 +1512,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       sanitizeFirestoreDoc(newTx, TX_OPT_STRING_KEYS)
     ).catch((err) => captureAsyncError(err, OperationType.CREATE, `transactions/${newTx.id}`));
 
-    return { ok: true };
+    return { ok: true, data: { txId: newTx.id, referenceCode: cleanTxId } };
   };
 
   const withdrawCash = (

@@ -41,7 +41,7 @@ function getSupportReply(
       : `Withdrawals require an active Bell (active VIP plan) and are approved by Admin from 9:00 AM to 8:00 PM EAT from UGX 5,000 (maximum 2 withdrawals per day, 15% tax applies).`;
   }
   if (lower.includes('deposit')) {
-    return `Minimum deposit is UGX 10,000. Open Deposit on My page, complete your payment via the OBPay Online Gateway, then enter your phone number and OBPay Transaction ID / Reference to submit for Admin verification.`;
+    return `Minimum deposit is UGX 10,000. Open Deposit on My page, tap Submit OBPay Deposit to approve your PIN on OBPay, then enter the Transaction ID and number used in the confirmation popup for Admin approval.`;
   }
   if (lower.includes('vip') || lower.includes('bell') || lower.includes('plan')) {
     return `VIP plans start at UGX 10,000 and pay 25% daily over a 90-day cycle. Active plans appear in My Bell on My page with their purchase date and day counter.`;

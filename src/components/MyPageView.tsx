@@ -110,6 +110,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   );
   const [senderPhone, setSenderPhone] = useState<string>(activeInvestor.phoneNumber);
   const [transactionIdInput, setTransactionIdInput] = useState<string>('');
+  const [obpayConfirmOpen, setObpayConfirmOpen] = useState<boolean>(false);
   const [withdrawPasswordInput, setWithdrawPasswordInput] = useState<string>('');
   const [showWithdrawPassword, setShowWithdrawPassword] = useState(false);
   const [copiedDepositId, setCopiedDepositId] = useState<string | null>(null);
@@ -130,11 +131,50 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
   const withdrawTaxAmount = Math.round(safeWithdrawAmount * WITHDRAW_TAX_RATE);
   const withdrawNetAmount = Math.max(0, safeWithdrawAmount - withdrawTaxAmount);
 
+  const OBPAY_PENDING_STORAGE_KEY = 'bfg_obpay_pending_confirm';
+
+  const clearPendingObpaySession = () => {
+    try {
+      window.sessionStorage.removeItem(OBPAY_PENDING_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(OBPAY_PENDING_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { amount?: number; phone?: string; startedAt?: number };
+      if (
+        parsed &&
+        typeof parsed.amount === 'number' &&
+        parsed.startedAt &&
+        Date.now() - parsed.startedAt < 30 * 60 * 1000 &&
+        !launchLock.isLocked
+      ) {
+        setModalMode('deposit');
+        setAmountInput(parsed.amount);
+        if (parsed.phone) setSenderPhone(parsed.phone);
+        setTransactionIdInput('');
+        setActionError(null);
+        setActionSuccess(null);
+        setObpayConfirmOpen(true);
+      } else {
+        window.sessionStorage.removeItem(OBPAY_PENDING_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage parse errors
+    }
+  }, [launchLock.isLocked]);
+
   const openModal = (type: 'deposit' | 'withdraw') => {
     if (launchLock.isLocked) {
       return;
     }
     setModalMode(type);
+    setObpayConfirmOpen(false);
+    clearPendingObpaySession();
     setSubmittedWithdrawTxId(null);
     setSubmittedWithdrawFallback(null);
     setAmountInput(type === 'deposit' ? 10000 : 5000);
@@ -164,12 +204,51 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
     }, 2000);
   };
 
+  const handleObpayDepositClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    setActionError(null);
+    setActionSuccess(null);
+
+    if (!Number.isFinite(amountInput) || amountInput < 10000 || amountInput > 50000000) {
+      e.preventDefault();
+      setActionError('Enter a deposit between UGX 10,000 and UGX 50,000,000.');
+      return;
+    }
+
+    const phoneDigits = senderPhone.trim().replace(/\D/g, '');
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      e.preventDefault();
+      setActionError('Enter a valid phone number (7–15 digits) before opening OBPay.');
+      return;
+    }
+
+    try {
+      window.sessionStorage.setItem(
+        OBPAY_PENDING_STORAGE_KEY,
+        JSON.stringify({
+          amount: amountInput,
+          phone: senderPhone.trim(),
+          startedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    setTransactionIdInput('');
+    setObpayConfirmOpen(true);
+  };
+
   const handleConfirmAction = (e: React.FormEvent) => {
     e.preventDefault();
     setActionError(null);
     setActionSuccess(null);
 
     if (modalMode === 'deposit') {
+      if (!obpayConfirmOpen) {
+        setActionError('Tap Submit OBPay Deposit below to approve your PIN on OBPay first.');
+        return;
+      }
+
       const res = depositCash(
         amountInput,
         OBPAY_CHANNEL_LABEL,
@@ -177,13 +256,18 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
         transactionIdInput
       );
       if (!res.ok) {
-        setActionError(res.error ?? 'Could not submit OBPay deposit.');
+        setActionError(res.error ?? 'Could not submit deposit confirmation.');
         return;
       }
+
+      clearPendingObpaySession();
       setActionSuccess(
-        `OBPay deposit of ${formatCurrency(amountInput)} submitted (Ref: ${transactionIdInput.trim().toUpperCase()}). Pending Admin verification.`
+        `Deposit of ${formatCurrency(amountInput)} submitted (TxID: ${transactionIdInput.trim().toUpperCase()}). Pending Admin approval.`
       );
-      setTimeout(() => setModalMode(null), 1500);
+      setTimeout(() => {
+        setObpayConfirmOpen(false);
+        setModalMode(null);
+      }, 1500);
     } else if (modalMode === 'withdraw') {
       const res = withdrawCash(amountInput, methodOrDest, withdrawPasswordInput);
       if (!res.ok || !res.data) {
@@ -940,11 +1024,19 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
             <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
               <h2 id="wallet-modal-title" className="text-lg font-bold text-[#0F172A]">
-                {modalMode === 'deposit' ? 'Deposit Funds' : 'Withdraw Funds'}
+                {modalMode === 'deposit'
+                  ? obpayConfirmOpen
+                    ? 'Confirm Deposit Details'
+                    : 'Deposit Funds'
+                  : 'Withdraw Funds'}
               </h2>
               <button
                 type="button"
-                onClick={() => setModalMode(null)}
+                onClick={() => {
+                  setObpayConfirmOpen(false);
+                  clearPendingObpaySession();
+                  setModalMode(null);
+                }}
                 aria-label="Close modal"
                 className="w-9 h-9 rounded-full border border-[#E2E8F0] flex items-center justify-center text-[#0F172A] cursor-pointer"
               >
@@ -1317,7 +1409,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
 
               {modalMode === 'deposit' ? (
                 <div className="space-y-3.5">
-                  <div className="rounded-xl border-2 border-[#2563EB] bg-gradient-to-br from-[#EFF6FF] to-white p-4 space-y-3">
+                  <div className="rounded-xl border border-[#BFDBFE] bg-gradient-to-br from-[#EFF6FF] to-white p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-extrabold uppercase tracking-wide text-[#1D4ED8] inline-flex items-center gap-1.5">
@@ -1346,16 +1438,6 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                         )}
                       </button>
                     </div>
-
-                    <a
-                      href={OBPAY_GATEWAY_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#2563EB] text-white text-xs font-bold hover:bg-[#1D4ED8] transition-colors inline-flex items-center justify-center gap-2 shadow-xs"
-                    >
-                      <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      Open OBPay Checkout ({formatCurrency(amountInput)})
-                    </a>
                   </div>
 
                   <div>
@@ -1363,7 +1445,7 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                       htmlFor="obpay-sender-phone"
                       className="block text-xs font-medium text-[#0F172A] mb-1.5"
                     >
-                      Phone Number Used on OBPay
+                      Phone Number
                     </label>
                     <input
                       id="obpay-sender-phone"
@@ -1375,29 +1457,6 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                       className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                     />
                   </div>
-
-                  <div>
-                    <label
-                      htmlFor="obpay-tx-id"
-                      className="block text-xs font-medium text-[#0F172A] mb-1.5"
-                    >
-                      OBPay Transaction ID / Reference
-                    </label>
-                    <input
-                      id="obpay-tx-id"
-                      type="text"
-                      required
-                      minLength={4}
-                      value={transactionIdInput}
-                      onChange={(e) => setTransactionIdInput(e.target.value)}
-                      placeholder="Enter OBPay Transaction Reference / ID"
-                      className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                    />
-                  </div>
-
-                  <p className="text-[11px] text-[#475569] leading-relaxed">
-                    1. Click Open OBPay Checkout above and complete payment. 2. Enter your Phone Number and OBPay Transaction Reference below, then submit to credit your wallet.
-                  </p>
                 </div>
               ) : (
                 <div>
@@ -1512,43 +1571,188 @@ export function MyPageView({ onNavigate }: MyPageViewProps) {
                 </p>
               )}
 
-              <button
-                type="submit"
-                disabled={
-                  modalMode === 'withdraw' &&
-                  (!withdrawalWindow.isOpen ||
+              {modalMode === 'deposit' ? (
+                <a
+                  href={OBPAY_GATEWAY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleObpayDepositClick}
+                  className="w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Submit OBPay Deposit ({formatCurrency(amountInput)})
+                </a>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={
+                    !withdrawalWindow.isOpen ||
                     !hasActiveBell ||
                     Boolean(activeInvestor.withdrawFrozen) ||
                     !isWithdrawalAccountBound ||
-                    todayWithdrawCount >= maxDailyWithdrawals)
-                }
-                className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 ${
-                  modalMode === 'withdraw' &&
-                  (!withdrawalWindow.isOpen ||
+                    todayWithdrawCount >= maxDailyWithdrawals
+                  }
+                  className={`w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] inline-flex items-center justify-center gap-2 ${
+                    !withdrawalWindow.isOpen ||
                     !hasActiveBell ||
                     Boolean(activeInvestor.withdrawFrozen) ||
                     !isWithdrawalAccountBound ||
-                    todayWithdrawCount >= maxDailyWithdrawals)
-                    ? 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
-                    : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer'
-                }`}
-              >
-                {modalMode === 'deposit'
-                  ? `Submit OBPay Deposit (${formatCurrency(amountInput)})`
-                  : activeInvestor.withdrawFrozen
-                  ? 'Withdrawals Frozen on Account'
-                  : !isWithdrawalAccountBound
-                  ? 'Bind Account in My account First'
-                  : !hasActiveBell
-                  ? 'Withdrawal Locked (Active Bell Required)'
-                  : !withdrawalWindow.isOpen
-                  ? 'Withdrawals Open 9:00 AM – 8:00 PM EAT'
-                  : todayWithdrawCount >= maxDailyWithdrawals
-                  ? `Daily Limit Reached (${maxDailyWithdrawals}/${maxDailyWithdrawals} Today)`
-                  : `Submit Withdrawal for Approval (${formatCurrency(withdrawNetAmount)} Net)`}
-              </button>
+                    todayWithdrawCount >= maxDailyWithdrawals
+                      ? 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
+                      : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer'
+                  }`}
+                >
+                  {activeInvestor.withdrawFrozen
+                    ? 'Withdrawals Frozen on Account'
+                    : !isWithdrawalAccountBound
+                    ? 'Bind Account in My account First'
+                    : !hasActiveBell
+                    ? 'Withdrawal Locked (Active Bell Required)'
+                    : !withdrawalWindow.isOpen
+                    ? 'Withdrawals Open 9:00 AM – 8:00 PM EAT'
+                    : todayWithdrawCount >= maxDailyWithdrawals
+                    ? `Daily Limit Reached (${maxDailyWithdrawals}/${maxDailyWithdrawals} Today)`
+                    : `Submit Withdrawal for Approval (${formatCurrency(withdrawNetAmount)} Net)`}
+                </button>
+              )}
                 </>
               )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {modalMode === 'deposit' && obpayConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="obpay-confirm-popup-title"
+          className="fixed inset-0 z-[60] bg-[#0F172A]/60 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="bg-white border border-[#E2E8F0] rounded-t-3xl sm:rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="w-10 h-1.5 bg-[#CBD5E1] rounded-full mx-auto sm:hidden" />
+
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+              <div>
+                <h3
+                  id="obpay-confirm-popup-title"
+                  className="text-base font-bold text-[#0F172A]"
+                >
+                  Confirm Deposit After PIN Approval
+                </h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Enter the Transaction ID and number used for your OBPay deposit.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setObpayConfirmOpen(false);
+                  clearPendingObpaySession();
+                  setActionError(null);
+                  setActionSuccess(null);
+                }}
+                aria-label="Close deposit confirmation popup"
+                className="w-9 h-9 rounded-full border border-[#E2E8F0] flex items-center justify-center text-[#0F172A] shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#1E3A8A]">Deposit Amount</span>
+              <span className="font-mono font-bold text-[#1D4ED8] tabular-nums">
+                {formatCurrency(amountInput)}
+              </span>
+            </div>
+
+            <form onSubmit={handleConfirmAction} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="obpay-confirm-txid"
+                  className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                >
+                  Transaction ID <span className="text-[#B91C1C]">*</span>
+                </label>
+                <input
+                  id="obpay-confirm-txid"
+                  type="text"
+                  required
+                  minLength={4}
+                  autoFocus
+                  value={transactionIdInput}
+                  onChange={(e) => setTransactionIdInput(e.target.value)}
+                  placeholder="Enter Transaction ID after PIN approval"
+                  className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="obpay-confirm-number"
+                  className="block text-xs font-medium text-[#0F172A] mb-1.5"
+                >
+                  Number Used for Deposit <span className="text-[#B91C1C]">*</span>
+                </label>
+                <input
+                  id="obpay-confirm-number"
+                  type="tel"
+                  required
+                  value={senderPhone}
+                  onChange={(e) => setSenderPhone(e.target.value)}
+                  placeholder="e.g., 0772123456"
+                  className="w-full px-3.5 py-2.5 font-mono text-sm bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+
+              {actionError && (
+                <p
+                  role="alert"
+                  className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-3"
+                >
+                  {actionError}
+                </p>
+              )}
+
+              {actionSuccess && (
+                <p
+                  role="status"
+                  className="text-xs text-[#059669] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl p-3"
+                >
+                  {actionSuccess}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl text-sm font-semibold transition-colors min-h-[44px] bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
+              >
+                Submit Deposit ({formatCurrency(amountInput)})
+              </button>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setObpayConfirmOpen(false);
+                    clearPendingObpaySession();
+                    setActionError(null);
+                    setActionSuccess(null);
+                  }}
+                  className="text-xs font-semibold text-[#64748B] hover:text-[#0F172A] cursor-pointer"
+                >
+                  Back to Amount
+                </button>
+                <a
+                  href={OBPAY_GATEWAY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-[#2563EB] hover:underline inline-flex items-center gap-1"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  Open OBPay Again
+                </a>
+              </div>
             </form>
           </div>
         </div>
